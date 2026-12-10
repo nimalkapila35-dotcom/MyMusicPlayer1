@@ -12,25 +12,67 @@
         android:paddingTop="18dp"
         android:paddingBottom="140dp">
 
-        <!-- Header -->
-        <TextView
-            android:layout_width="wrap_content"
+        <!-- Header with HQ Audio Toggle -->
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="🎵 MIHIX"
-            android:textColor="#FF7043"
-            android:textSize="15sp"
-            android:textStyle="bold" />
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginBottom="14dp">
 
-        <TextView
-            android:id="@+id/txtGreeting"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Explore Music"
-            android:textColor="#FFFFFF"
-            android:textSize="28sp"
-            android:textStyle="bold"
-            android:layout_marginTop="2dp"
-            android:layout_marginBottom="14dp" />
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="🎵 MIHIX"
+                    android:textColor="#FF7043"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/txtGreeting"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Explore Music"
+                    android:textColor="#FFFFFF"
+                    android:textSize="28sp"
+                    android:textStyle="bold"
+                    android:layout_marginTop="2dp" />
+            </LinearLayout>
+
+            <!-- HQ Audio Toggle Button -->
+            <LinearLayout
+                android:id="@+id/btnHqToggle"
+                android:layout_width="wrap_content"
+                android:layout_height="38dp"
+                android:orientation="horizontal"
+                android:background="@drawable/bg_card_rounded"
+                android:gravity="center_vertical"
+                android:paddingHorizontal="12dp">
+
+                <TextView
+                    android:id="@+id/txtHqDot"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="● "
+                    android:textColor="#FF7043"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:id="@+id/txtHqLabel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="HQ ON"
+                    android:textColor="#FF7043"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+        </LinearLayout>
 
         <!-- Online Search Bar -->
         <LinearLayout
@@ -102,7 +144,7 @@
             android:visibility="gone"
             android:layout_marginVertical="10dp" />
 
-        <!-- Song List (Offline & Online) -->
+        <!-- Song List -->
         <ListView
             android:id="@+id/songListView"
             android:layout_width="match_parent"
@@ -216,3 +258,4 @@
         </LinearLayout>
     </LinearLayout>
 </RelativeLayout>
+                
