@@ -105,7 +105,7 @@ class MainActivity : Activity() {
             prefs.edit().putBoolean("HQ_AUDIO", isHighQuality).apply()
             updateHqUi()
             applyHqModeLive()
-            val msg = if (isHighQuality) "HQ Audio Enabled (HD Stream + Bass/Clarity)" else "HQ Audio Off (Standard Mode)"
+            val msg = if (isHighQuality) "HQ Audio Enabled" else "HQ Audio Off"
             Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
         }
 
@@ -202,7 +202,7 @@ class MainActivity : Activity() {
             equalizer?.release()
 
             loudnessEnhancer = LoudnessEnhancer(sessionId).apply {
-                setTargetGain(400) // Clear vocal & instrument boost
+                setTargetGain(400)
                 enabled = isHighQuality
             }
 
@@ -211,10 +211,10 @@ class MainActivity : Activity() {
                 val minLevel = bandLevelRange[0]
                 val maxLevel = bandLevelRange[1]
                 for (i in 0 until bands) {
-                    val freq = getCenterFreq(i.toShort()) / 1000 // in Hz
+                    val freq = getCenterFreq(i.toShort()) / 1000
                     val boost = when {
-                        freq <= 150 -> (maxLevel * 0.65).toInt() // Deep Bass
-                        freq >= 4000 -> (maxLevel * 0.55).toInt() // Crisp Treble
+                        freq <= 150 -> (maxLevel * 0.65).toInt()
+                        freq >= 4000 -> (maxLevel * 0.55).toInt()
                         else -> (maxLevel * 0.15).toInt()
                     }
                     setBandLevel(i.toShort(), boost.coerceIn(minLevel.toInt(), maxLevel.toInt()).toShort())
@@ -474,4 +474,7 @@ class MainActivity : Activity() {
                 prepare()
                 start()
                 setupAudioEffects(audioSessionId)
-                setOnCompletionListener { b
+                setOnCompletionListener { btnNext.performClick() }
+            }
+            btnPlayPause.setImageResource(android.R.drawable.ic_media_pause)
+            
