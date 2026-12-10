@@ -6,7 +6,9 @@
 
     <application
         android:allowBackup="true"
-        android:label="My Music Player"
+        android:icon="@drawable/ic_launcher_mihix"
+        android:roundIcon="@drawable/ic_launcher_mihix"
+        android:label="MIHIX"
         android:theme="@android:style/Theme.Material.NoActionBar">
         <activity
             android:name=".MainActivity"
