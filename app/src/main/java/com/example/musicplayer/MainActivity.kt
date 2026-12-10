@@ -17,11 +17,21 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.*
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import org.schabi.newpipe.extractor.NewPipe
+import org.schabi.newpipe.extractor.ServiceList
+import org.schabi.newpipe.extractor.downloader.Downloader
+import org.schabi.newpipe.extractor.downloader.Request as NPRequest
+import org.schabi.newpipe.extractor.downloader.Response as NPResponse
+import org.schabi.newpipe.extractor.stream.StreamInfo
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 data class Song(
@@ -32,6 +42,37 @@ data class Song(
     val isOnline: Boolean = false,
     val thumbUrl: String = ""
 )
+
+class OkHttpDownloader : Downloader() {
+    private val client = OkHttpClient.Builder()
+        .readTimeout(15, TimeUnit.SECONDS)
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .build()
+
+    override fun execute(request: NPRequest): NPResponse {
+        val url = request.url()
+        val bodyBytes = request.dataToSend()
+        val reqBuilder = Request.Builder().url(url)
+
+        request.headers().forEach { (key, values) ->
+            values.forEach { value -> reqBuilder.addHeader(key, value) }
+        }
+
+        if (bodyBytes != null) {
+            reqBuilder.post(bodyBytes.toRequestBody(null))
+        }
+
+        val response = client.newCall(reqBuilder.build()).execute()
+        val responseBody = response.body?.string() ?: ""
+        return NPResponse(
+            response.code,
+            response.message,
+            response.headers.toMultimap(),
+            responseBody,
+            response.request.url.toString()
+        )
+    }
+}
 
 class MainActivity : Activity() {
 
@@ -54,6 +95,12 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+
+        // Initialize NewPipe Extractor
+        try {
+            NewPipe.init(OkHttpDownloader())
+        } catch (_: Exception) {
+        }
 
         songListView = findViewById(R.id.songListView)
         currentSongTitle = findViewById(R.id.currentSongTitle)
@@ -197,9 +244,6 @@ class MainActivity : Activity() {
                     songList.clear()
                     songList.addAll(results)
                     updateListView()
-                    if (results.isEmpty()) {
-                        Toast.makeText(this, "No songs found", Toast.LENGTH_SHORT).show()
-                    }
                 }
             } catch (e: Exception) {
                 runOnUiThread {
@@ -241,8 +285,7 @@ class MainActivity : Activity() {
             } else {
                 val keys = node.keys()
                 while (keys.hasNext()) {
-                    val key = keys.next()
-                    extractVideos(node.opt(key), results)
+                    extractVideos(node.opt(keys.next()), results)
                 }
             }
         } else if (node is JSONArray) {
@@ -250,57 +293,6 @@ class MainActivity : Activity() {
                 extractVideos(node.opt(i), results)
             }
         }
-    }
-
-    private fun fetchDirectAudioStream(videoId: String): Pair<String, String>? {
-        val clients = listOf(
-            Triple("ANDROID_VR", "1.60.19", "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; Quest 3 Build/SQ3A.220605.009.A1) gzip"),
-            Triple("IOS", "19.45.4", "com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X;)")
-        )
-
-        for ((clientName, clientVersion, userAgent) in clients) {
-            try {
-                val url = URL("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
-                val conn = url.openConnection() as HttpURLConnection
-                conn.requestMethod = "POST"
-                conn.setRequestProperty("Content-Type", "application/json")
-                conn.setRequestProperty("User-Agent", userAgent)
-                conn.doOutput = true
-                conn.connectTimeout = 10000
-
-                val clientObj = JSONObject()
-                clientObj.put("clientName", clientName)
-                clientObj.put("clientVersion", clientVersion)
-                if (clientName == "ANDROID_VR") {
-                    clientObj.put("deviceMake", "Oculus")
-                    clientObj.put("deviceModel", "Quest 3")
-                    clientObj.put("osName", "Android")
-                    clientObj.put("osVersion", "12L")
-                }
-
-                val contextObj = JSONObject()
-                contextObj.put("client", clientObj)
-
-                val payload = JSONObject()
-                payload.put("context", contextObj)
-                payload.put("videoId", videoId)
-
-                OutputStreamWriter(conn.outputStream).use { it.write(payload.toString()) }
-                val json = JSONObject(conn.inputStream.bufferedReader().readText())
-                val adaptive = json.optJSONObject("streamingData")?.optJSONArray("adaptiveFormats") ?: continue
-
-                for (i in 0 until adaptive.length()) {
-                    val fmt = adaptive.optJSONObject(i) ?: continue
-                    val mime = fmt.optString("mimeType", "")
-                    val streamUrl = fmt.optString("url", "")
-                    if (mime.startsWith("audio/mp4") && streamUrl.isNotEmpty()) {
-                        return Pair(streamUrl, userAgent)
-                    }
-                }
-            } catch (_: Exception) {
-            }
-        }
-        return null
     }
 
     private fun updateListView() {
@@ -332,7 +324,7 @@ class MainActivity : Activity() {
     private fun playSong(index: Int) {
         val song = songList[index]
         currentSongTitle.text = song.title
-        currentSongArtist.text = if (song.isOnline) "Connecting to YouTube..." else song.artist
+        currentSongArtist.text = if (song.isOnline) "Extracting audio..." else song.artist
 
         if (!song.isOnline) {
             mediaPlayer?.release()
@@ -347,37 +339,48 @@ class MainActivity : Activity() {
         } else {
             loadOnlineThumb(song.thumbUrl, imgMiniArt)
             thread {
-                val streamData = fetchDirectAudioStream(song.pathOrId)
-                runOnUiThread {
-                    if (streamData != null) {
-                        val streamUrl = streamData.first
-                        val userAgent = streamData.second
-                        try {
-                            mediaPlayer?.release()
-                            val headers = HashMap<String, String>()
-                            headers["User-Agent"] = userAgent
-                            mediaPlayer = MediaPlayer().apply {
-                                setAudioAttributes(
-                                    AudioAttributes.Builder()
-                                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                                        .build()
-                                )
-                                setDataSource(this@MainActivity, Uri.parse(streamUrl), headers)
-                                prepareAsync()
-                                setOnPreparedListener {
-                                    start()
-                                    currentSongArtist.text = song.artist
-                                    btnPlayPause.setImageResource(android.R.drawable.ic_media_pause)
+                try {
+                    val watchUrl = "https://www.youtube.com/watch?v=${song.pathOrId}"
+                    val streamInfo = StreamInfo.getInfo(ServiceList.YouTube, watchUrl)
+                    val audioStreams = streamInfo.audioStreams
+
+                    // Pick best available m4a/webm audio stream
+                    val bestStream = audioStreams.firstOrNull { it.format?.suffix == "m4a" }
+                        ?: audioStreams.firstOrNull()
+
+                    val streamUrl = bestStream?.content
+
+                    runOnUiThread {
+                        if (!streamUrl.isNullOrEmpty()) {
+                            try {
+                                mediaPlayer?.release()
+                                mediaPlayer = MediaPlayer().apply {
+                                    setAudioAttributes(
+                                        AudioAttributes.Builder()
+                                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                                            .build()
+                                    )
+                                    setDataSource(streamUrl)
+                                    prepareAsync()
+                                    setOnPreparedListener {
+                                        start()
+                                        currentSongArtist.text = song.artist
+                                        btnPlayPause.setImageResource(android.R.drawable.ic_media_pause)
+                                    }
+                                    setOnCompletionListener { btnNext.performClick() }
                                 }
-                                setOnCompletionListener { btnNext.performClick() }
+                            } catch (e: Exception) {
+                                currentSongArtist.text = "Player error: ${e.message}"
                             }
-                        } catch (_: Exception) {
-                            currentSongArtist.text = "Playback error"
+                        } else {
+                            currentSongArtist.text = "No audio stream found"
                         }
-                    } else {
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread {
                         currentSongArtist.text = "Stream unavailable"
-                        Toast.makeText(this, "Could not load this song. Try another.", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, "Error: ${e.message}", Toast.LENGTH_LONG).show()
                     }
                 }
             }
