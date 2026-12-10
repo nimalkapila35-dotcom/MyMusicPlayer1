@@ -27,6 +27,8 @@ import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.downloader.Downloader
 import org.schabi.newpipe.extractor.downloader.Request as NPRequest
 import org.schabi.newpipe.extractor.downloader.Response as NPResponse
+import org.schabi.newpipe.extractor.localization.Localization
+import org.schabi.newpipe.extractor.services.youtube.extractors.YoutubeStreamExtractor
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
@@ -54,7 +56,15 @@ class OkHttpDownloader : Downloader() {
         val bodyBytes = request.dataToSend()
         val reqBuilder = Request.Builder().url(url)
 
-        request.headers().forEach { (key, values) ->
+        val headers = request.headers()
+        if (!headers.containsKey("User-Agent")) {
+            reqBuilder.addHeader(
+                "User-Agent",
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+            )
+        }
+
+        headers.forEach { (key, values) ->
             values.forEach { value -> reqBuilder.addHeader(key, value) }
         }
 
@@ -96,9 +106,10 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        // Initialize NewPipe Extractor
         try {
-            NewPipe.init(OkHttpDownloader())
+            NewPipe.init(OkHttpDownloader(), Localization.DEFAULT)
+            YoutubeStreamExtractor.setFetchIosClient(true)
+            YoutubeStreamExtractor.setFetchAndroidClient(true)
         } catch (_: Exception) {
         }
 
@@ -324,7 +335,7 @@ class MainActivity : Activity() {
     private fun playSong(index: Int) {
         val song = songList[index]
         currentSongTitle.text = song.title
-        currentSongArtist.text = if (song.isOnline) "Extracting audio..." else song.artist
+        currentSongArtist.text = if (song.isOnline) "Loading audio..." else song.artist
 
         if (!song.isOnline) {
             mediaPlayer?.release()
@@ -344,7 +355,6 @@ class MainActivity : Activity() {
                     val streamInfo = StreamInfo.getInfo(ServiceList.YouTube, watchUrl)
                     val audioStreams = streamInfo.audioStreams
 
-                    // Pick best available m4a/webm audio stream
                     val bestStream = audioStreams.firstOrNull { it.format?.suffix == "m4a" }
                         ?: audioStreams.firstOrNull()
 
