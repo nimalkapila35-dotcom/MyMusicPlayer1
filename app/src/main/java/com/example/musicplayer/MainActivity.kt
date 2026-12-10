@@ -7,12 +7,15 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.audiofx.Equalizer
 import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
 import android.view.LayoutInflater
 import android.view.View
@@ -60,21 +63,37 @@ class MainActivity : Activity() {
     private lateinit var txtHqDot: TextView
     private lateinit var txtHqLabel: TextView
 
+    // Full-screen player views
+    private lateinit var fullPlayerLayout: LinearLayout
+    private lateinit var imgFullArt: ImageView
+    private lateinit var txtFullTitle: TextView
+    private lateinit var txtFullArtist: TextView
+    private lateinit var seekBarTime: SeekBar
+    private lateinit var txtCurrentTime: TextView
+    private lateinit var txtRemainingTime: TextView
+    private lateinit var btnFullPlayPause: ImageButton
+    private lateinit var seekBarVolume: SeekBar
+
     private var songList = ArrayList<Song>()
     private var mediaPlayer: MediaPlayer? = null
     private var loudnessEnhancer: LoudnessEnhancer? = null
     private var equalizer: Equalizer? = null
     private var webPlayer: BackgroundWebView? = null
+    private lateinit var audioManager: AudioManager
 
     private var isHighQuality = true
     private var isOnlinePlaying = false
     private var isPlayingNow = false
+    private var isUserSeeking = false
     private var currentIndex = 0
+    private val uiHandler = Handler(Looper.getMainLooper())
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+
+        audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
         songListView = findViewById(R.id.songListView)
         currentSongTitle = findViewById(R.id.currentSongTitle)
@@ -88,6 +107,18 @@ class MainActivity : Activity() {
         btnHqToggle = findViewById(R.id.btnHqToggle)
         txtHqDot = findViewById(R.id.txtHqDot)
         txtHqLabel = findViewById(R.id.txtHqLabel)
+
+        fullPlayerLayout = findViewById(R.id.fullPlayerLayout)
+        imgFullArt = findViewById(R.id.imgFullArt)
+        txtFullTitle = findViewById(R.id.txtFullTitle)
+        txtFullArtist = findViewById(R.id.txtFullArtist)
+        seekBarTime = findViewById(R.id.seekBarTime)
+        txtCurrentTime = findViewById(R.id.txtCurrentTime)
+        txtRemainingTime = findViewById(R.id.txtRemainingTime)
+        btnFullPlayPause = findViewById(R.id.btnFullPlayPause)
+        seekBarVolume = findViewById(R.id.seekBarVolume)
+
+        setupFullPlayerControls()
 
         val prefs = getSharedPreferences("MIHIX_PREFS", Context.MODE_PRIVATE)
         isHighQuality = prefs.getBoolean("HQ_AUDIO", true)
@@ -108,6 +139,7 @@ class MainActivity : Activity() {
 
         setupMobileWebPlayer()
         checkPermissionAndLoadOffline()
+        startProgressUpdater()
 
         findViewById<TextView>(R.id.btnSearch).setOnClickListener {
             val q = edtSearch.text.toString().trim()
@@ -131,35 +163,158 @@ class MainActivity : Activity() {
             playSong(currentIndex)
         }
 
-        btnPlayPause.setOnClickListener {
-            if (songList.isEmpty()) return@setOnClickListener
-            if (isOnlinePlaying) {
-                if (isPlayingNow) {
-                    webPlayer?.evaluateJavascript("document.querySelectorAll('video').forEach(v => v.pause());", null)
-                    isPlayingNow = false
-                    btnPlayPause.setImageResource(android.R.drawable.ic_media_play)
-                } else {
-                    webPlayer?.evaluateJavascript("document.querySelectorAll('video').forEach(v => { v.muted = false; v.volume = 1.0; v.play(); });", null)
-                    isPlayingNow = true
-                    btnPlayPause.setImageResource(android.R.drawable.ic_media_pause)
-                }
-            } else {
-                if (mediaPlayer == null) playSong(currentIndex)
-                else if (mediaPlayer?.isPlaying == true) {
-                    mediaPlayer?.pause()
-                    btnPlayPause.setImageResource(android.R.drawable.ic_media_play)
-                } else {
-                    mediaPlayer?.start()
-                    btnPlayPause.setImageResource(android.R.drawable.ic_media_pause)
-                }
+        btnPlayPause.setOnClickListener { togglePlayPause() }
+        btnFullPlayPause.setOnClickListener { togglePlayPause() }
+
+        btnNext.setOnClickListener { playNextSong() }
+        findViewById<ImageButton>(R.id.btnFullNext).setOnClickListener { playNextSong() }
+        findViewById<ImageButton>(R.id.btnFullPrev).setOnClickListener { playPrevSong() }
+    }
+
+    private fun setupFullPlayerControls() {
+        // Open Full Player when clicking Mini-Player
+        findViewById<LinearLayout>(R.id.miniPlayerBar).setOnClickListener {
+            if (songList.isNotEmpty()) {
+                syncVolumeSlider()
+                fullPlayerLayout.visibility = View.VISIBLE
             }
         }
 
-        btnNext.setOnClickListener {
-            if (songList.isNotEmpty()) {
-                currentIndex = (currentIndex + 1) % songList.size
-                playSong(currentIndex)
+        // Minimize when clicking top handle
+        findViewById<LinearLayout>(R.id.btnMinimizePlayer).setOnClickListener {
+            fullPlayerLayout.visibility = View.GONE
+        }
+
+        // Volume Control Slider
+        syncVolumeSlider()
+        seekBarVolume.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, progress, 0)
             }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+
+        // Song Time SeekBar
+        seekBarTime.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser && sb != null) {
+                    txtCurrentTime.text = formatTime(progress)
+                    txtRemainingTime.text = "-${formatTime((sb.max - progress).coerceAtLeast(0))}"
+                }
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) { isUserSeeking = true }
+            override fun onStopTrackingTouch(sb: SeekBar?) {
+                isUserSeeking = false
+                val targetSec = sb?.progress ?: 0
+                if (isOnlinePlaying) {
+                    webPlayer?.evaluateJavascript("var v=document.querySelector('video');if(v)v.currentTime=$targetSec;", null)
+                } else {
+                    mediaPlayer?.seekTo(targetSec * 1000)
+                }
+            }
+        })
+    }
+
+    private fun syncVolumeSlider() {
+        val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        val curVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+        seekBarVolume.max = maxVol
+        seekBarVolume.progress = curVol
+    }
+
+    private fun startProgressUpdater() {
+        uiHandler.postDelayed(object : Runnable {
+            override fun run() {
+                if (!isUserSeeking) {
+                    if (!isOnlinePlaying && mediaPlayer != null && mediaPlayer?.isPlaying == true) {
+                        val cur = (mediaPlayer?.currentPosition ?: 0) / 1000
+                        val dur = (mediaPlayer?.duration ?: 0) / 1000
+                        if (dur > 0) {
+                            seekBarTime.max = dur
+                            seekBarTime.progress = cur
+                            txtCurrentTime.text = formatTime(cur)
+                            txtRemainingTime.text = "-${formatTime((dur - cur).coerceAtLeast(0))}"
+                        }
+                    } else if (isOnlinePlaying && isPlayingNow) {
+                        webPlayer?.evaluateJavascript(
+                            "(function(){var v=document.querySelector('video');return v&&v.duration?Math.floor(v.currentTime)+':'+Math.floor(v.duration):'';})();"
+                        ) { res ->
+                            val clean = res?.replace("\"", "") ?: ""
+                            if (clean.contains(":")) {
+                                val parts = clean.split(":")
+                                val cur = parts[0].toIntOrNull() ?: 0
+                                val dur = parts[1].toIntOrNull() ?: 0
+                                if (dur > 0) {
+                                    seekBarTime.max = dur
+                                    seekBarTime.progress = cur
+                                    txtCurrentTime.text = formatTime(cur)
+                                    txtRemainingTime.text = "-${formatTime((dur - cur).coerceAtLeast(0))}"
+                                }
+                            }
+                        }
+                    }
+                }
+                uiHandler.postDelayed(this, 1000)
+            }
+        }, 1000)
+    }
+
+    private fun formatTime(sec: Int): String {
+        val m = sec / 60
+        val s = sec % 60
+        return String.format("%d:%02d", m, s)
+    }
+
+    private fun togglePlayPause() {
+        if (songList.isEmpty()) return
+        if (isOnlinePlaying) {
+            if (isPlayingNow) {
+                webPlayer?.evaluateJavascript("document.querySelectorAll('video').forEach(v => v.pause());", null)
+                isPlayingNow = false
+                setPlayIcons(false)
+            } else {
+                webPlayer?.evaluateJavascript("document.querySelectorAll('video').forEach(v => { v.muted = false; v.volume = 1.0; v.play(); });", null)
+                isPlayingNow = true
+                setPlayIcons(true)
+            }
+        } else {
+            if (mediaPlayer == null) playSong(currentIndex)
+            else if (mediaPlayer?.isPlaying == true) {
+                mediaPlayer?.pause()
+                setPlayIcons(false)
+            } else {
+                mediaPlayer?.start()
+                setPlayIcons(true)
+            }
+        }
+    }
+
+    private fun setPlayIcons(playing: Boolean) {
+        val icon = if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
+        btnPlayPause.setImageResource(icon)
+        btnFullPlayPause.setImageResource(icon)
+    }
+
+    private fun playNextSong() {
+        if (songList.isNotEmpty()) {
+            currentIndex = (currentIndex + 1) % songList.size
+            playSong(currentIndex)
+        }
+    }
+
+    private fun playPrevSong() {
+        if (songList.isNotEmpty()) {
+            currentIndex = if (currentIndex - 1 < 0) songList.size - 1 else currentIndex - 1
+            playSong(currentIndex)
+        }
+    }
+
+    override fun onBackPressed() {
+        if (fullPlayerLayout.visibility == View.VISIBLE) {
+            fullPlayerLayout.visibility = View.GONE
+        } else {
+            super.onBackPressed()
         }
     }
 
@@ -294,85 +449,4 @@ class MainActivity : Activity() {
                 runOnUiThread { loadingBar.visibility = View.GONE; Toast.makeText(this, "Error: ${e.message}", Toast.LENGTH_SHORT).show() }
             }
         }
-    }
-
-    private fun extractVideos(node: Any?, results: ArrayList<Song>) {
-        if (node == null || results.size >= 25) return
-        if (node is JSONObject) {
-            if (node.has("videoRenderer")) {
-                val vr = node.optJSONObject("videoRenderer") ?: return
-                val id = vr.optString("videoId", "")
-                val title = vr.optJSONObject("title")?.optJSONArray("runs")?.optJSONObject(0)?.optString("text") ?: "Unknown"
-                val artist = vr.optJSONObject("ownerText")?.optJSONArray("runs")?.optJSONObject(0)?.optString("text") ?: "YouTube"
-                val thumb = vr.optJSONObject("thumbnail")?.optJSONArray("thumbnails")?.optJSONObject(0)?.optString("url") ?: ""
-                if (id.isNotEmpty() && results.none { it.pathOrId == id }) results.add(Song(title, artist, id, 0L, true, thumb))
-            } else {
-                val keys = node.keys()
-                while (keys.hasNext()) extractVideos(node.opt(keys.next()), results)
-            }
-        } else if (node is JSONArray) {
-            for (i in 0 until node.length()) extractVideos(node.opt(i), results)
-        }
-    }
-
-    private fun updateListView() {
-        songListView.adapter = object : BaseAdapter() {
-            override fun getCount(): Int = songList.size
-            override fun getItem(p: Int): Any = songList[p]
-            override fun getItemId(p: Int): Long = p.toLong()
-            override fun getView(p: Int, cv: View?, parent: ViewGroup): View {
-                val v = cv ?: LayoutInflater.from(this@MainActivity).inflate(R.layout.item_song, parent, false)
-                val s = songList[p]
-                v.findViewById<TextView>(R.id.txtSongTitle).text = s.title
-                v.findViewById<TextView>(R.id.txtSongArtist).text = s.artist
-                val img = v.findViewById<ImageView>(R.id.imgSongArt)
-                img.setImageResource(android.R.drawable.ic_media_play)
-                if (!s.isOnline) getLocalAlbumArt(s)?.let { img.setImageBitmap(it) }
-                else loadOnlineThumb(s.thumbUrl, img)
-                return v
-            }
-        }
-    }
-
-    private fun playSong(index: Int) {
-        val song = songList[index]
-        currentSongTitle.text = song.title
-        currentSongArtist.text = song.artist
-        val intent = Intent(this, MusicService::class.java).putExtra("TITLE", song.title).putExtra("ARTIST", song.artist)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
-
-        if (!song.isOnline) {
-            isOnlinePlaying = false
-            webPlayer?.loadUrl("about:blank")
-            mediaPlayer?.release()
-            mediaPlayer = MediaPlayer().apply {
-                setDataSource(song.pathOrId)
-                prepare()
-                start()
-                setupAudioEffects(audioSessionId)
-                setOnCompletionListener { btnNext.performClick() }
-            }
-            btnPlayPause.setImageResource(android.R.drawable.ic_media_pause)
-            getLocalAlbumArt(song)?.let { imgMiniArt.setImageBitmap(it) }
-        } else {
-            isOnlinePlaying = true
-            isPlayingNow = true
-            loudnessEnhancer?.release()
-            equalizer?.release()
-            mediaPlayer?.release()
-            mediaPlayer = null
-            loadOnlineThumb(song.thumbUrl, imgMiniArt)
-            btnPlayPause.setImageResource(android.R.drawable.ic_media_pause)
-            webPlayer?.loadUrl("https://m.youtube.com/watch?v=${song.pathOrId}")
-        }
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        stopService(Intent(this, MusicService::class.java))
-        loudnessEnhancer?.release()
-        equalizer?.release()
-        mediaPlayer?.release()
-        webPlayer?.destroy()
-    }
-}
+    
