@@ -1,6 +1,7 @@
 package com.example.musicplayer
 
 import android.Manifest
+import android.app.Activity
 import android.content.pm.PackageManager
 import android.media.MediaPlayer
 import android.net.Uri
@@ -8,13 +9,10 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
 import android.widget.*
-import androidx.appcompat.app.AppCompatActivity
-import androidx.core.app.ActivityCompat
-import androidx.core.content.ContextCompat
 
 data class Song(val title: String, val path: String)
 
-class MainActivity : AppCompatActivity() {
+class MainActivity : Activity() {
 
     private lateinit var songListView: ListView
     private lateinit var currentSongTitle: TextView
@@ -77,8 +75,8 @@ class MainActivity : AppCompatActivity() {
             Manifest.permission.READ_EXTERNAL_STORAGE
         }
 
-        if (ContextCompat.checkSelfPermission(this, permission) != PackageManager.PERMISSION_GRANTED) {
-            ActivityCompat.requestPermissions(this, arrayOf(permission), 101)
+        if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(permission), 101)
         } else {
             loadSongsFromStorage()
         }
