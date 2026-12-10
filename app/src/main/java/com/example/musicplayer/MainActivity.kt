@@ -2,10 +2,10 @@ package com.example.musicplayer
 
 import android.Manifest
 import android.app.Activity
-import android.content.ContentUris
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.AudioAttributes
 import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.net.Uri
@@ -15,27 +15,48 @@ import android.provider.MediaStore
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
 import android.widget.*
-import java.util.Calendar
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import kotlin.concurrent.thread
 
-data class Song(val title: String, val artist: String, val path: String, val albumId: Long)
+data class Song(
+    val title: String,
+    val artist: String,
+    val pathOrId: String,
+    val albumId: Long,
+    val isOnline: Boolean = false,
+    val thumbUrl: String = ""
+)
 
 class MainActivity : Activity() {
 
     private lateinit var songListView: ListView
     private lateinit var currentSongTitle: TextView
     private lateinit var currentSongArtist: TextView
+    private lateinit var txtSectionTitle: TextView
     private lateinit var imgMiniArt: ImageView
-    private lateinit var imgMixCover: ImageView
-    private lateinit var txtMixArtists: TextView
-    private lateinit var txtGreeting: TextView
     private lateinit var btnPlayPause: ImageButton
     private lateinit var btnNext: ImageButton
+    private lateinit var edtSearch: EditText
+    private lateinit var loadingBar: ProgressBar
 
     private var songList = ArrayList<Song>()
     private var mediaPlayer: MediaPlayer? = null
     private var currentIndex = 0
-    private val artCache = HashMap<Long, Bitmap?>()
+    private val localArtCache = HashMap<Long, Bitmap?>()
+    private val onlineArtCache = HashMap<String, Bitmap?>()
+
+    // Public Piped API instances for YouTube audio streaming
+    private val apiInstances = listOf(
+        "https://pipedapi.kavin.rocks",
+        "https://pipedapi.tokhmi.xyz",
+        "https://pipedapi.moomoo.me"
+    )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -44,34 +65,35 @@ class MainActivity : Activity() {
         songListView = findViewById(R.id.songListView)
         currentSongTitle = findViewById(R.id.currentSongTitle)
         currentSongArtist = findViewById(R.id.currentSongArtist)
+        txtSectionTitle = findViewById(R.id.txtSectionTitle)
         imgMiniArt = findViewById(R.id.imgMiniArt)
-        imgMixCover = findViewById(R.id.imgMixCover)
-        txtMixArtists = findViewById(R.id.txtMixArtists)
-        txtGreeting = findViewById(R.id.txtGreeting)
         btnPlayPause = findViewById(R.id.btnPlayPause)
         btnNext = findViewById(R.id.btnNext)
+        edtSearch = findViewById(R.id.edtSearch)
+        loadingBar = findViewById(R.id.loadingBar)
 
-        setGreetingText()
-        checkPermissionAndLoadSongs()
+        checkPermissionAndLoadOffline()
+
+        findViewById<TextView>(R.id.btnSearch).setOnClickListener {
+            val query = edtSearch.text.toString().trim()
+            if (query.isNotEmpty()) searchOnlineSongs(query)
+        }
+
+        edtSearch.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_SEARCH) {
+                val query = edtSearch.text.toString().trim()
+                if (query.isNotEmpty()) searchOnlineSongs(query)
+                true
+            } else false
+        }
+
+        findViewById<TextView>(R.id.btnShowOffline).setOnClickListener { checkPermissionAndLoadOffline() }
+        findViewById<TextView>(R.id.navOffline).setOnClickListener { checkPermissionAndLoadOffline() }
+        findViewById<TextView>(R.id.navTrending).setOnClickListener { searchOnlineSongs("Sinhala hits songs") }
 
         songListView.setOnItemClickListener { _, _, position, _ ->
             currentIndex = position
             playSong(currentIndex)
-        }
-
-        findViewById<LinearLayout>(R.id.cardDailyMix).setOnClickListener {
-            if (songList.isNotEmpty()) {
-                currentIndex = (0 until songList.size).random()
-                playSong(currentIndex)
-            }
-        }
-
-        findViewById<TextView>(R.id.navShuffle).setOnClickListener {
-            if (songList.isNotEmpty()) {
-                currentIndex = (0 until songList.size).random()
-                playSong(currentIndex)
-                Toast.makeText(this, "Shuffling library", Toast.LENGTH_SHORT).show()
-            }
         }
 
         btnPlayPause.setOnClickListener {
@@ -94,17 +116,8 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun setGreetingText() {
-        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        txtGreeting.text = when (hour) {
-            in 5..11 -> "Good morning"
-            in 12..16 -> "Good afternoon"
-            in 17..21 -> "Good evening"
-            else -> "Late night"
-        }
-    }
-
-    private fun checkPermissionAndLoadSongs() {
+    private fun checkPermissionAndLoadOffline() {
+        txtSectionTitle.text = "Your Offline Library"
         val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             Manifest.permission.READ_MEDIA_AUDIO
         } else {
@@ -122,12 +135,11 @@ class MainActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 101 && grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
             loadSongsFromStorage()
-        } else {
-            Toast.makeText(this, "Permission denied", Toast.LENGTH_SHORT).show()
         }
     }
 
     private fun loadSongsFromStorage() {
+        songList.clear()
         val uri: Uri = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
         val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
         val cursor = contentResolver.query(uri, null, selection, null, "${MediaStore.Audio.Media.DATE_ADDED} DESC")
@@ -143,16 +155,65 @@ class MainActivity : Activity() {
                 val artist = it.getString(artistCol) ?: "Unknown Artist"
                 val path = it.getString(dataCol)
                 val albumId = it.getLong(albumCol)
-                songList.add(Song(title, artist, path, albumId))
+                songList.add(Song(title, artist, path, albumId, isOnline = false))
             }
         }
+        updateListView()
+    }
 
-        if (songList.isNotEmpty()) {
-            val artists = songList.map { it.artist }.distinct().take(3).joinToString(", ")
-            txtMixArtists.text = "$artists and more"
-            getAlbumArt(songList[0])?.let { imgMixCover.setImageBitmap(it) }
+    private fun searchOnlineSongs(query: String) {
+        txtSectionTitle.text = "Online Results: $query"
+        loadingBar.visibility = View.VISIBLE
+        songList.clear()
+        updateListView()
+
+        thread {
+            val encoded = URLEncoder.encode(query, "UTF-8")
+            var success = false
+
+            for (baseUrl in apiInstances) {
+                try {
+                    val url = URL("$baseUrl/search?q=$encoded&filter=music_songs")
+                    val conn = url.openConnection() as HttpURLConnection
+                    conn.connectTimeout = 8000
+                    conn.readTimeout = 8000
+                    val response = conn.inputStream.bufferedReader().readText()
+                    val items: JSONArray = JSONObject(response).getJSONArray("items")
+
+                    val results = ArrayList<Song>()
+                    for (i in 0 until items.length()) {
+                        val item = items.getJSONObject(i)
+                        val title = item.optString("title", "Unknown")
+                        val artist = item.optString("uploaderName", "YouTube Music")
+                        val rawUrl = item.optString("url", "") // e.g. /watch?v=VIDEO_ID
+                        val thumb = item.optString("thumbnail", "")
+                        if (rawUrl.contains("v=")) {
+                            val videoId = rawUrl.substringAfter("v=").substringBefore("&")
+                            results.add(Song(title, artist, videoId, 0L, isOnline = true, thumbUrl = thumb))
+                        }
+                    }
+
+                    runOnUiThread {
+                        loadingBar.visibility = View.GONE
+                        songList.clear()
+                        songList.addAll(results)
+                        updateListView()
+                    }
+                    success = true
+                    break
+                } catch (_: Exception) {}
+            }
+
+            if (!success) {
+                runOnUiThread {
+                    loadingBar.visibility = View.GONE
+                    Toast.makeText(this, "Could not connect to server. Try turning off VPN or retry.", Toast.LENGTH_LONG).show()
+                }
+            }
         }
+    }
 
+    private fun updateListView() {
         songListView.adapter = object : BaseAdapter() {
             override fun getCount(): Int = songList.size
             override fun getItem(position: Int): Any = songList[position]
@@ -166,53 +227,109 @@ class MainActivity : Activity() {
                 view.findViewById<TextView>(R.id.txtSongArtist).text = song.artist
 
                 val imgView = view.findViewById<ImageView>(R.id.imgSongArt)
-                val art = getAlbumArt(song)
-                if (art != null) {
-                    imgView.setImageBitmap(art)
-                } else {
-                    imgView.setImageResource(android.R.drawable.ic_media_play)
+                imgView.setImageResource(android.R.drawable.ic_media_play)
+
+                if (!song.isOnline) {
+                    getLocalAlbumArt(song)?.let { imgView.setImageBitmap(it) }
+                } else if (song.thumbUrl.isNotEmpty()) {
+                    loadOnlineThumb(song.thumbUrl, imgView)
                 }
                 return view
             }
         }
     }
 
-    private fun getAlbumArt(song: Song): Bitmap? {
-        if (artCache.containsKey(song.albumId)) return artCache[song.albumId]
+    private fun playSong(index: Int) {
+        val song = songList[index]
+        currentSongTitle.text = song.title
+        currentSongArtist.text = if (song.isOnline) "Loading stream..." else song.artist
+
+        if (!song.isOnline) {
+            mediaPlayer?.release()
+            mediaPlayer = MediaPlayer().apply {
+                setDataSource(song.pathOrId)
+                prepare()
+                start()
+                setOnCompletionListener { btnNext.performClick() }
+            }
+            btnPlayPause.setImageResource(android.R.drawable.ic_media_pause)
+            getLocalAlbumArt(song)?.let { imgMiniArt.setImageBitmap(it) }
+        } else {
+            loadOnlineThumb(song.thumbUrl, imgMiniArt)
+            thread {
+                var streamUrl: String? = null
+                for (baseUrl in apiInstances) {
+                    try {
+                        val url = URL("$baseUrl/streams/${song.pathOrId}")
+                        val conn = url.openConnection() as HttpURLConnection
+                        conn.connectTimeout = 8000
+                        val json = JSONObject(conn.inputStream.bufferedReader().readText())
+                        val audioStreams = json.getJSONArray("audioStreams")
+                        if (audioStreams.length() > 0) {
+                            streamUrl = audioStreams.getJSONObject(0).getString("url")
+                            break
+                        }
+                    } catch (_: Exception) {}
+                }
+
+                runOnUiThread {
+                    if (streamUrl != null) {
+                        try {
+                            mediaPlayer?.release()
+                            mediaPlayer = MediaPlayer().apply {
+                                setAudioAttributes(
+                                    AudioAttributes.Builder()
+                                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                                        .build()
+                                )
+                                setDataSource(streamUrl)
+                                prepareAsync()
+                                setOnPreparedListener {
+                                    start()
+                                    currentSongArtist.text = song.artist
+                                    btnPlayPause.setImageResource(android.R.drawable.ic_media_pause)
+                                }
+                                setOnCompletionListener { btnNext.performClick() }
+                            }
+                        } catch (e: Exception) {
+                            currentSongArtist.text = "Playback error"
+                        }
+                    } else {
+                        currentSongArtist.text = "Stream unavailable"
+                        Toast.makeText(this, "Failed to load audio stream", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun getLocalAlbumArt(song: Song): Bitmap? {
+        if (localArtCache.containsKey(song.albumId)) return localArtCache[song.albumId]
         var bitmap: Bitmap? = null
         try {
             val retriever = MediaMetadataRetriever()
-            retriever.setDataSource(song.path)
+            retriever.setDataSource(song.pathOrId)
             val bytes = retriever.embeddedPicture
-            if (bytes != null) {
-                bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-            }
+            if (bytes != null) bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
             retriever.release()
         } catch (_: Exception) {}
-        artCache[song.albumId] = bitmap
+        localArtCache[song.albumId] = bitmap
         return bitmap
     }
 
-    private fun playSong(index: Int) {
-        mediaPlayer?.release()
-        val song = songList[index]
-        mediaPlayer = MediaPlayer().apply {
-            setDataSource(song.path)
-            prepare()
-            start()
-            setOnCompletionListener {
-                btnNext.performClick()
-            }
+    private fun loadOnlineThumb(urlStr: String, imageView: ImageView) {
+        if (urlStr.isEmpty()) return
+        if (onlineArtCache.containsKey(urlStr)) {
+            imageView.setImageBitmap(onlineArtCache[urlStr])
+            return
         }
-        currentSongTitle.text = song.title
-        currentSongArtist.text = song.artist
-        btnPlayPause.setImageResource(android.R.drawable.ic_media_pause)
-
-        val art = getAlbumArt(song)
-        if (art != null) {
-            imgMiniArt.setImageBitmap(art)
-        } else {
-            imgMiniArt.setImageResource(android.R.drawable.ic_media_play)
+        thread {
+            try {
+                val bmp = BitmapFactory.decodeStream(URL(urlStr).openStream())
+                onlineArtCache[urlStr] = bmp
+                runOnUiThread { imageView.setImageBitmap(bmp) }
+            } catch (_: Exception) {}
         }
     }
 
