@@ -28,3 +28,8 @@ android {
         jvmTarget = '1.8'
     }
 }
+
+dependencies {
+    implementation 'com.github.TeamNewPipe:NewPipeExtractor:v0.24.4'
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+}
