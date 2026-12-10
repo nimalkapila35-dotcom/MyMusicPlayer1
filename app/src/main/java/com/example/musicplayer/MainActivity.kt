@@ -3,11 +3,16 @@ package com.example.musicplayer
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Color
 import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
+import android.media.audiofx.Equalizer
+import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -37,6 +42,14 @@ data class Song(
     val thumbUrl: String = ""
 )
 
+class BackgroundWebView(context: Context) : WebView(context) {
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        if (visibility != View.GONE) {
+            super.onWindowVisibilityChanged(View.VISIBLE)
+        }
+    }
+}
+
 class MainActivity : Activity() {
 
     private lateinit var songListView: ListView
@@ -48,10 +61,17 @@ class MainActivity : Activity() {
     private lateinit var btnNext: ImageButton
     private lateinit var edtSearch: EditText
     private lateinit var loadingBar: ProgressBar
+    private lateinit var btnHqToggle: LinearLayout
+    private lateinit var txtHqDot: TextView
+    private lateinit var txtHqLabel: TextView
 
     private var songList = ArrayList<Song>()
     private var mediaPlayer: MediaPlayer? = null
-    private var webPlayer: WebView? = null
+    private var loudnessEnhancer: LoudnessEnhancer? = null
+    private var equalizer: Equalizer? = null
+    private var webPlayer: BackgroundWebView? = null
+
+    private var isHighQuality = true
     private var isOnlinePlaying = false
     private var isPlayingNow = false
     private var currentIndex = 0
@@ -72,7 +92,24 @@ class MainActivity : Activity() {
         btnNext = findViewById(R.id.btnNext)
         edtSearch = findViewById(R.id.edtSearch)
         loadingBar = findViewById(R.id.loadingBar)
+        btnHqToggle = findViewById(R.id.btnHqToggle)
+        txtHqDot = findViewById(R.id.txtHqDot)
+        txtHqLabel = findViewById(R.id.txtHqLabel)
 
+        val prefs = getSharedPreferences("MIHIX_PREFS", Context.MODE_PRIVATE)
+        isHighQuality = prefs.getBoolean("HQ_AUDIO", true)
+        updateHqUi()
+
+        btnHqToggle.setOnClickListener {
+            isHighQuality = !isHighQuality
+            prefs.edit().putBoolean("HQ_AUDIO", isHighQuality).apply()
+            updateHqUi()
+            applyHqModeLive()
+            val msg = if (isHighQuality) "HQ Audio Enabled (HD Stream + Bass/Clarity)" else "HQ Audio Off (Standard Mode)"
+            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+        }
+
+        requestNotificationPermission()
         setupMobileWebPlayer()
         checkPermissionAndLoadOffline()
 
@@ -134,9 +171,83 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun updateHqUi() {
+        if (isHighQuality) {
+            txtHqDot.setTextColor(Color.parseColor("#FF7043"))
+            txtHqLabel.setTextColor(Color.parseColor("#FF7043"))
+            txtHqLabel.text = "HQ ON"
+        } else {
+            txtHqDot.setTextColor(Color.parseColor("#888888"))
+            txtHqLabel.setTextColor(Color.parseColor("#888888"))
+            txtHqLabel.text = "HQ OFF"
+        }
+    }
+
+    private fun applyHqModeLive() {
+        if (isOnlinePlaying) {
+            val quality = if (isHighQuality) "'hd720', 'hd1080'" else "'small', 'medium'"
+            webPlayer?.evaluateJavascript(
+                "var p = document.getElementById('movie_player'); if(p && p.setPlaybackQualityRange){ p.setPlaybackQualityRange($quality); }",
+                null
+            )
+        } else {
+            loudnessEnhancer?.enabled = isHighQuality
+            equalizer?.enabled = isHighQuality
+        }
+    }
+
+    private fun setupAudioEffects(sessionId: Int) {
+        try {
+            loudnessEnhancer?.release()
+            equalizer?.release()
+
+            loudnessEnhancer = LoudnessEnhancer(sessionId).apply {
+                setTargetGain(400) // Clear vocal & instrument boost
+                enabled = isHighQuality
+            }
+
+            equalizer = Equalizer(0, sessionId).apply {
+                val bands = numberOfBands
+                val minLevel = bandLevelRange[0]
+                val maxLevel = bandLevelRange[1]
+                for (i in 0 until bands) {
+                    val freq = getCenterFreq(i.toShort()) / 1000 // in Hz
+                    val boost = when {
+                        freq <= 150 -> (maxLevel * 0.65).toInt() // Deep Bass
+                        freq >= 4000 -> (maxLevel * 0.55).toInt() // Crisp Treble
+                        else -> (maxLevel * 0.15).toInt()
+                    }
+                    setBandLevel(i.toShort(), boost.coerceIn(minLevel.toInt(), maxLevel.toInt()).toShort())
+                }
+                enabled = isHighQuality
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 102)
+            }
+        }
+    }
+
+    private fun startBackgroundService(title: String, artist: String) {
+        val intent = Intent(this, MusicService::class.java).apply {
+            putExtra("TITLE", title)
+            putExtra("ARTIST", artist)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(intent)
+        } else {
+            startService(intent)
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private fun setupMobileWebPlayer() {
-        webPlayer = WebView(this).apply {
+        webPlayer = BackgroundWebView(this).apply {
             alpha = 0.01f
             settings.javaScriptEnabled = true
             settings.mediaPlaybackRequiresUserGesture = false
@@ -149,30 +260,39 @@ class MainActivity : Activity() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
                     if (url != null && url.contains("watch?v=")) {
-                        // Force unmute and play HTML5 video on m.youtube.com
-                        val jsUnmuteAndPlay = """
+                        val qualityRange = if (isHighQuality) "'hd720', 'hd1080'" else "'small', 'medium'"
+                        val jsEnhanceAndBackground = """
                             (function() {
+                                Object.defineProperty(document, 'hidden', { get: function() { return false; } });
+                                Object.defineProperty(document, 'visibilityState', { get: function() { return 'visible'; } });
+                                document.addEventListener('visibilitychange', function(e) {
+                                    e.stopImmediatePropagation();
+                                }, true);
+
                                 var attempts = 0;
                                 var timer = setInterval(function() {
                                     attempts++;
+                                    var player = document.getElementById('movie_player');
+                                    if (player && player.setPlaybackQualityRange) {
+                                        player.setPlaybackQualityRange($qualityRange);
+                                    }
                                     var v = document.querySelector('video');
                                     if (v) {
                                         v.muted = false;
                                         v.volume = 1.0;
-                                        v.play();
+                                        if (v.paused) v.play();
                                     }
                                     var unmuteBtn = document.querySelector('.ytp-unmute');
                                     if (unmuteBtn) unmuteBtn.click();
-                                    if (attempts > 25) clearInterval(timer);
+                                    if (attempts > 30) clearInterval(timer);
                                 }, 400);
                             })();
                         """.trimIndent()
-                        view?.evaluateJavascript(jsUnmuteAndPlay, null)
+                        view?.evaluateJavascript(jsEnhanceAndBackground, null)
                     }
                 }
             }
         }
-        // Give proper size so mobile YouTube initializes audio pipeline
         addContentView(webPlayer, ViewGroup.LayoutParams(320, 180))
     }
 
@@ -343,6 +463,7 @@ class MainActivity : Activity() {
         val song = songList[index]
         currentSongTitle.text = song.title
         currentSongArtist.text = song.artist
+        startBackgroundService(song.title, song.artist)
 
         if (!song.isOnline) {
             isOnlinePlaying = false
@@ -352,57 +473,5 @@ class MainActivity : Activity() {
                 setDataSource(song.pathOrId)
                 prepare()
                 start()
-                setOnCompletionListener { btnNext.performClick() }
-            }
-            btnPlayPause.setImageResource(android.R.drawable.ic_media_pause)
-            getLocalAlbumArt(song)?.let { imgMiniArt.setImageBitmap(it) }
-        } else {
-            isOnlinePlaying = true
-            isPlayingNow = true
-            mediaPlayer?.release()
-            mediaPlayer = null
-            loadOnlineThumb(song.thumbUrl, imgMiniArt)
-            btnPlayPause.setImageResource(android.R.drawable.ic_media_pause)
-
-            // Load official mobile YouTube watch page directly
-            webPlayer?.loadUrl("https://m.youtube.com/watch?v=${song.pathOrId}")
-        }
-    }
-
-    private fun getLocalAlbumArt(song: Song): Bitmap? {
-        if (localArtCache.containsKey(song.albumId)) return localArtCache[song.albumId]
-        var bitmap: Bitmap? = null
-        try {
-            val retriever = MediaMetadataRetriever()
-            retriever.setDataSource(song.pathOrId)
-            val bytes = retriever.embeddedPicture
-            if (bytes != null) bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-            retriever.release()
-        } catch (_: Exception) {
-        }
-        localArtCache[song.albumId] = bitmap
-        return bitmap
-    }
-
-    private fun loadOnlineThumb(urlStr: String, imageView: ImageView) {
-        if (urlStr.isEmpty()) return
-        if (onlineArtCache.containsKey(urlStr)) {
-            imageView.setImageBitmap(onlineArtCache[urlStr])
-            return
-        }
-        thread {
-            try {
-                val bmp = BitmapFactory.decodeStream(URL(urlStr).openStream())
-                onlineArtCache[urlStr] = bmp
-                runOnUiThread { imageView.setImageBitmap(bmp) }
-            } catch (_: Exception) {
-            }
-        }
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        mediaPlayer?.release()
-        webPlayer?.destroy()
-    }
-}
+                setupAudioEffects(audioSessionId)
+                setOnCompletionListener { b
