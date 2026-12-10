@@ -77,7 +77,9 @@ class MainActivity : Activity() {
                 val query = edtSearch.text.toString().trim()
                 if (query.isNotEmpty()) searchYouTubeDirect(query)
                 true
-            } else false
+            } else {
+                false
+            }
         }
 
         findViewById<TextView>(R.id.btnShowOffline).setOnClickListener { checkPermissionAndLoadOffline() }
@@ -148,13 +150,12 @@ class MainActivity : Activity() {
                 val artist = it.getString(artistCol) ?: "Unknown Artist"
                 val path = it.getString(dataCol)
                 val albumId = it.getLong(albumCol)
-                songList.add(Song(title, artist, path, albumId, isOnline = false))
+                songList.add(Song(title, artist, path, albumId, false, ""))
             }
         }
         updateListView()
     }
 
-    // Direct YouTube InnerTube Search
     private fun searchYouTubeDirect(query: String) {
         txtSectionTitle.text = "Searching: $query"
         loadingBar.visibility = View.VISIBLE
@@ -172,15 +173,16 @@ class MainActivity : Activity() {
                 conn.connectTimeout = 10000
                 conn.readTimeout = 10000
 
-                val payload = JSONObject().apply {
-                    put("context", JSONObject().apply {
-                        put("client", JSONObject().apply {
-                            put("clientName", "WEB")
-                            put("clientVersion", "2.20250101.00.00")
-                        })
-                    })
-                    put("query", "$query song")
-                }
+                val clientJson = JSONObject()
+                clientJson.put("clientName", "WEB")
+                clientJson.put("clientVersion", "2.20250101.00.00")
+
+                val contextJson = JSONObject()
+                contextJson.put("client", clientJson)
+
+                val payload = JSONObject()
+                payload.put("context", contextJson)
+                payload.put("query", "$query song")
 
                 OutputStreamWriter(conn.outputStream).use { it.write(payload.toString()) }
                 val response = conn.inputStream.bufferedReader().readText()
@@ -209,31 +211,43 @@ class MainActivity : Activity() {
     }
 
     private fun extractVideos(node: Any?, results: ArrayList<Song>) {
-        if (results.size >= 25) return
-        when (node) {
-            is JSONObject -> {
-                if (node.has("videoRenderer")) {
-                    val vr = node.getJSONObject("videoRenderer")
-                    val videoId = vr.optString("videoId", "")
-                    val title = vr.optJSONObject("title")?.optJSONArray("runs")?.optJSONObject(0)?.optString("text") ?: "Unknown"
-                    val artist = vr.optJSONObject("ownerText")?.optJSONArray("runs")?.optJSONObject(0)?.optString("text") ?: "YouTube"
-                    val thumbs = vr.optJSONObject("thumbnail")?.optJSONArray("thumbnails")
-                    val thumbUrl = if (thumbs != null && thumbs.length() > 0) thumbs.getJSONObject(0).optString("url", "") else ""
-
-                    if (videoId.isNotEmpty() && results.none { it.pathOrId == videoId }) {
-                        results.add(Song(title, artist, videoId, 0L, isOnline = true, thumbUrl = thumbUrl))
-                    }
+        if (node == null || results.size >= 25) return
+        if (node is JSONObject) {
+            if (node.has("videoRenderer")) {
+                val vr = node.optJSONObject("videoRenderer") ?: return
+                val videoId = vr.optString("videoId", "")
+                val titleRuns = vr.optJSONObject("title")?.optJSONArray("runs")
+                val title = if (titleRuns != null && titleRuns.length() > 0) {
+                    titleRuns.optJSONObject(0)?.optString("text", "Unknown") ?: "Unknown"
                 } else {
-                    val keys = node.keys()
-                    while (keys.hasNext()) {
-                        extractVideos(node.get(keys.next()), results)
-                    }
+                    "Unknown"
+                }
+                val ownerRuns = vr.optJSONObject("ownerText")?.optJSONArray("runs")
+                val artist = if (ownerRuns != null && ownerRuns.length() > 0) {
+                    ownerRuns.optJSONObject(0)?.optString("text", "YouTube") ?: "YouTube"
+                } else {
+                    "YouTube"
+                }
+                val thumbs = vr.optJSONObject("thumbnail")?.optJSONArray("thumbnails")
+                val thumbUrl = if (thumbs != null && thumbs.length() > 0) {
+                    thumbs.optJSONObject(0)?.optString("url", "") ?: ""
+                } else {
+                    ""
+                }
+
+                if (videoId.isNotEmpty() && results.none { it.pathOrId == videoId }) {
+                    results.add(Song(title, artist, videoId, 0L, true, thumbUrl))
+                }
+            } else {
+                val keys = node.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    extractVideos(node.opt(key), results)
                 }
             }
-            is JSONArray -> {
-                for (i in 0 until node.length()) {
-                    extractVideos(node.get(i), results)
-                }
+        } else if (node is JSONArray) {
+            for (i in 0 until node.length()) {
+                extractVideos(node.opt(i), results)
             }
         }
     }
@@ -254,35 +268,37 @@ class MainActivity : Activity() {
                 conn.doOutput = true
                 conn.connectTimeout = 10000
 
-                val clientObj = JSONObject().apply {
-                    put("clientName", clientName)
-                    put("clientVersion", clientVersion)
-                    if (clientName == "ANDROID_VR") {
-                        put("deviceMake", "Oculus")
-                        put("deviceModel", "Quest 3")
-                        put("osName", "Android")
-                        put("osVersion", "12L")
-                    }
+                val clientObj = JSONObject()
+                clientObj.put("clientName", clientName)
+                clientObj.put("clientVersion", clientVersion)
+                if (clientName == "ANDROID_VR") {
+                    clientObj.put("deviceMake", "Oculus")
+                    clientObj.put("deviceModel", "Quest 3")
+                    clientObj.put("osName", "Android")
+                    clientObj.put("osVersion", "12L")
                 }
 
-                val payload = JSONObject().apply {
-                    put("context", JSONObject().apply { put("client", clientObj) })
-                    put("videoId", videoId)
-                }
+                val contextObj = JSONObject()
+                contextObj.put("client", clientObj)
+
+                val payload = JSONObject()
+                payload.put("context", contextObj)
+                payload.put("videoId", videoId)
 
                 OutputStreamWriter(conn.outputStream).use { it.write(payload.toString()) }
                 val json = JSONObject(conn.inputStream.bufferedReader().readText())
                 val adaptive = json.optJSONObject("streamingData")?.optJSONArray("adaptiveFormats") ?: continue
 
                 for (i in 0 until adaptive.length()) {
-                    val fmt = adaptive.getJSONObject(i)
+                    val fmt = adaptive.optJSONObject(i) ?: continue
                     val mime = fmt.optString("mimeType", "")
                     val streamUrl = fmt.optString("url", "")
                     if (mime.startsWith("audio/mp4") && streamUrl.isNotEmpty()) {
                         return Pair(streamUrl, userAgent)
                     }
                 }
-            } catch (_: Exception) {}
+            } catch (_: Exception) {
+            }
         }
         return null
     }
@@ -334,9 +350,12 @@ class MainActivity : Activity() {
                 val streamData = fetchDirectAudioStream(song.pathOrId)
                 runOnUiThread {
                     if (streamData != null) {
-                        val (streamUrl, userAgent) = streamData
+                        val streamUrl = streamData.first
+                        val userAgent = streamData.second
                         try {
                             mediaPlayer?.release()
+                            val headers = HashMap<String, String>()
+                            headers["User-Agent"] = userAgent
                             mediaPlayer = MediaPlayer().apply {
                                 setAudioAttributes(
                                     AudioAttributes.Builder()
@@ -344,7 +363,7 @@ class MainActivity : Activity() {
                                         .setUsage(AudioAttributes.USAGE_MEDIA)
                                         .build()
                                 )
-                                setDataSource(this@MainActivity, Uri.parse(streamUrl), mapOf("User-Agent" to userAgent))
+                                setDataSource(this@MainActivity, Uri.parse(streamUrl), headers)
                                 prepareAsync()
                                 setOnPreparedListener {
                                     start()
@@ -353,7 +372,7 @@ class MainActivity : Activity() {
                                 }
                                 setOnCompletionListener { btnNext.performClick() }
                             }
-                        } catch (e: Exception) {
+                        } catch (_: Exception) {
                             currentSongArtist.text = "Playback error"
                         }
                     } else {
@@ -374,7 +393,8 @@ class MainActivity : Activity() {
             val bytes = retriever.embeddedPicture
             if (bytes != null) bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
             retriever.release()
-        } catch (_: Exception) {}
+        } catch (_: Exception) {
+        }
         localArtCache[song.albumId] = bitmap
         return bitmap
     }
@@ -390,98 +410,8 @@ class MainActivity : Activity() {
                 val bmp = BitmapFactory.decodeStream(URL(urlStr).openStream())
                 onlineArtCache[urlStr] = bmp
                 runOnUiThread { imageView.setImageBitmap(bmp) }
-            } catch (_: Exception) {}
-        }
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        mediaPlayer?.release()
-    }
-}
-)
-                prepare()
-                start()
-                setOnCompletionListener { btnNext.performClick() }
+            } catch (_: Exception) {
             }
-            btnPlayPause.setImageResource(android.R.drawable.ic_media_pause)
-            getLocalAlbumArt(song)?.let { imgMiniArt.setImageBitmap(it) }
-        } else {
-            loadOnlineThumb(song.thumbUrl, imgMiniArt)
-            thread {
-                var streamUrl: String? = null
-                for (baseUrl in apiInstances) {
-                    try {
-                        val url = URL("$baseUrl/streams/${song.pathOrId}")
-                        val conn = url.openConnection() as HttpURLConnection
-                        conn.connectTimeout = 8000
-                        val json = JSONObject(conn.inputStream.bufferedReader().readText())
-                        val audioStreams = json.getJSONArray("audioStreams")
-                        if (audioStreams.length() > 0) {
-                            streamUrl = audioStreams.getJSONObject(0).getString("url")
-                            break
-                        }
-                    } catch (_: Exception) {}
-                }
-
-                runOnUiThread {
-                    if (streamUrl != null) {
-                        try {
-                            mediaPlayer?.release()
-                            mediaPlayer = MediaPlayer().apply {
-                                setAudioAttributes(
-                                    AudioAttributes.Builder()
-                                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                                        .build()
-                                )
-                                setDataSource(streamUrl)
-                                prepareAsync()
-                                setOnPreparedListener {
-                                    start()
-                                    currentSongArtist.text = song.artist
-                                    btnPlayPause.setImageResource(android.R.drawable.ic_media_pause)
-                                }
-                                setOnCompletionListener { btnNext.performClick() }
-                            }
-                        } catch (e: Exception) {
-                            currentSongArtist.text = "Playback error"
-                        }
-                    } else {
-                        currentSongArtist.text = "Stream unavailable"
-                        Toast.makeText(this, "Failed to load audio stream", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }
-        }
-    }
-
-    private fun getLocalAlbumArt(song: Song): Bitmap? {
-        if (localArtCache.containsKey(song.albumId)) return localArtCache[song.albumId]
-        var bitmap: Bitmap? = null
-        try {
-            val retriever = MediaMetadataRetriever()
-            retriever.setDataSource(song.pathOrId)
-            val bytes = retriever.embeddedPicture
-            if (bytes != null) bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-            retriever.release()
-        } catch (_: Exception) {}
-        localArtCache[song.albumId] = bitmap
-        return bitmap
-    }
-
-    private fun loadOnlineThumb(urlStr: String, imageView: ImageView) {
-        if (urlStr.isEmpty()) return
-        if (onlineArtCache.containsKey(urlStr)) {
-            imageView.setImageBitmap(onlineArtCache[urlStr])
-            return
-        }
-        thread {
-            try {
-                val bmp = BitmapFactory.decodeStream(URL(urlStr).openStream())
-                onlineArtCache[urlStr] = bmp
-                runOnUiThread { imageView.setImageBitmap(bmp) }
-            } catch (_: Exception) {}
         }
     }
 
