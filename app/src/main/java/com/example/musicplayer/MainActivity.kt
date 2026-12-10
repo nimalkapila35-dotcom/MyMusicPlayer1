@@ -28,7 +28,6 @@ import org.schabi.newpipe.extractor.downloader.Downloader
 import org.schabi.newpipe.extractor.downloader.Request as NPRequest
 import org.schabi.newpipe.extractor.downloader.Response as NPResponse
 import org.schabi.newpipe.extractor.localization.Localization
-import org.schabi.newpipe.extractor.services.youtube.extractors.YoutubeStreamExtractor
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
@@ -108,8 +107,6 @@ class MainActivity : Activity() {
 
         try {
             NewPipe.init(OkHttpDownloader(), Localization.DEFAULT)
-            YoutubeStreamExtractor.setFetchIosClient(true)
-            YoutubeStreamExtractor.setFetchAndroidClient(true)
         } catch (_: Exception) {
         }
 
