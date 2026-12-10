@@ -449,4 +449,80 @@ class MainActivity : Activity() {
                 runOnUiThread { loadingBar.visibility = View.GONE; Toast.makeText(this, "Error: ${e.message}", Toast.LENGTH_SHORT).show() }
             }
         }
+        private fun updateListView() {
+        songListView.adapter = object : BaseAdapter() {
+            override fun getCount(): Int = songList.size
+            override fun getItem(p: Int): Any = songList[p]
+            override fun getItemId(p: Int): Long = p.toLong()
+            override fun getView(p: Int, cv: View?, parent: ViewGroup): View {
+                val v = cv ?: LayoutInflater.from(this@MainActivity).inflate(R.layout.item_song, parent, false)
+                val s = songList[p]
+                v.findViewById<TextView>(R.id.txtSongTitle).text = s.title
+                v.findViewById<TextView>(R.id.txtSongArtist).text = s.artist
+                val img = v.findViewById<ImageView>(R.id.imgSongArt)
+                img.setImageResource(android.R.drawable.ic_media_play)
+                if (!s.isOnline) getLocalAlbumArt(s)?.let { img.setImageBitmap(it) }
+                else loadOnlineThumb(s.thumbUrl, img)
+                return v
+            }
+        }
+    }
+
+    private fun playSong(index: Int) {
+        val song = songList[index]
+        currentSongTitle.text = song.title
+        currentSongArtist.text = song.artist
+        txtFullTitle.text = song.title
+        txtFullArtist.text = song.artist
+        seekBarTime.progress = 0
+        txtCurrentTime.text = "0:00"
+        txtRemainingTime.text = "-0:00"
+
+        val intent = Intent(this, MusicService::class.java).putExtra("TITLE", song.title).putExtra("ARTIST", song.artist)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
+
+        if (!song.isOnline) {
+            isOnlinePlaying = false
+            webPlayer?.loadUrl("about:blank")
+            mediaPlayer?.release()
+            mediaPlayer = MediaPlayer().apply {
+                setDataSource(song.pathOrId)
+                prepare()
+                start()
+                setupAudioEffects(audioSessionId)
+                setOnCompletionListener { playNextSong() }
+            }
+            setPlayIcons(true)
+            val art = getLocalAlbumArt(song)
+            if (art != null) {
+                imgMiniArt.setImageBitmap(art)
+                imgFullArt.setImageBitmap(art)
+            } else {
+                imgMiniArt.setImageResource(android.R.drawable.ic_media_play)
+                imgFullArt.setImageResource(android.R.drawable.ic_media_play)
+            }
+        } else {
+            isOnlinePlaying = true
+            isPlayingNow = true
+            loudnessEnhancer?.release()
+            equalizer?.release()
+            mediaPlayer?.release()
+            mediaPlayer = null
+            loadOnlineThumb(song.thumbUrl, imgMiniArt)
+            loadOnlineThumb(song.thumbUrl, imgFullArt)
+            setPlayIcons(true)
+            webPlayer?.loadUrl("https://m.youtube.com/watch?v=${song.pathOrId}")
+        }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        uiHandler.removeCallbacksAndMessages(null)
+        stopService(Intent(this, MusicService::class.java))
+        loudnessEnhancer?.release()
+        equalizer?.release()
+        mediaPlayer?.release()
+        webPlayer?.destroy()
+    }
+    }
     
