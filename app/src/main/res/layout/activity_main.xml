@@ -4,129 +4,105 @@
     android:layout_height="match_parent"
     android:background="#0D0D0D">
 
-    <!-- Main Scrollable Content -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical"
         android:paddingHorizontal="18dp"
-        android:paddingTop="20dp"
-        android:paddingBottom="145dp">
+        android:paddingTop="18dp"
+        android:paddingBottom="140dp">
 
-        <!-- App Brand & Greeting Header -->
+        <!-- Header -->
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="🎵 MIHIX"
-            android:textColor="#B3B3B3"
-            android:textSize="14sp"
+            android:textColor="#FF7043"
+            android:textSize="15sp"
             android:textStyle="bold" />
 
+        <TextView
+            android:id="@+id/txtGreeting"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Explore Music"
+            android:textColor="#FFFFFF"
+            android:textSize="28sp"
+            android:textStyle="bold"
+            android:layout_marginTop="2dp"
+            android:layout_marginBottom="14dp" />
+
+        <!-- Online Search Bar -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="50dp"
+            android:orientation="horizontal"
+            android:background="@drawable/bg_card_rounded"
+            android:gravity="center_vertical"
+            android:paddingHorizontal="14dp"
+            android:layout_marginBottom="16dp">
+
+            <EditText
+                android:id="@+id/edtSearch"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@android:color/transparent"
+                android:hint="Search online songs (e.g. Numba Ha)..."
+                android:textColor="#FFFFFF"
+                android:textColorHint="#888888"
+                android:textSize="14sp"
+                android:singleLine="true"
+                android:imeOptions="actionSearch" />
+
+            <TextView
+                android:id="@+id/btnSearch"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Search"
+                android:textColor="#FF7043"
+                android:textStyle="bold"
+                android:textSize="14sp"
+                android:paddingStart="10dp" />
+        </LinearLayout>
+
+        <!-- Section Title & Mode Switch -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
             android:gravity="center_vertical"
-            android:layout_marginTop="4dp"
-            android:layout_marginBottom="18dp">
+            android:layout_marginBottom="8dp">
 
             <TextView
-                android:id="@+id/txtGreeting"
+                android:id="@+id/txtSectionTitle"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="Late night"
+                android:text="Your Offline Library"
                 android:textColor="#FFFFFF"
-                android:textSize="30sp"
+                android:textSize="18sp"
                 android:textStyle="bold" />
 
             <TextView
-                android:layout_width="38dp"
-                android:layout_height="38dp"
-                android:background="@drawable/bg_card_rounded"
-                android:gravity="center"
-                android:text="M"
-                android:textColor="#FFFFFF"
-                android:textStyle="bold"
-                android:textSize="15sp" />
-        </LinearLayout>
-
-        <!-- Top Picks / Daily Mix Card -->
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Top picks for you"
-            android:textColor="#FFFFFF"
-            android:textSize="19sp"
-            android:textStyle="bold"
-            android:layout_marginBottom="12dp" />
-
-        <LinearLayout
-            android:id="@+id/cardDailyMix"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:background="@drawable/bg_card_rounded"
-            android:padding="14dp"
-            android:gravity="center_vertical"
-            android:layout_marginBottom="20dp">
-
-            <ImageView
-                android:id="@+id/imgMixCover"
-                android:layout_width="76dp"
-                android:layout_height="76dp"
-                android:scaleType="centerCrop"
-                android:background="#2C2C2C"
-                android:src="@android:drawable/ic_media_play" />
-
-            <LinearLayout
-                android:layout_width="0dp"
+                android:id="@+id/btnShowOffline"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:orientation="vertical"
-                android:layout_marginStart="14dp">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="MADE FOR YOU"
-                    android:textColor="#FF7043"
-                    android:textSize="11sp"
-                    android:textStyle="bold"
-                    android:letterSpacing="0.08" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Daily Mix 1"
-                    android:textColor="#FFFFFF"
-                    android:textSize="18sp"
-                    android:textStyle="bold"
-                    android:layout_marginTop="2dp" />
-
-                <TextView
-                    android:id="@+id/txtMixArtists"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="Tap to shuffle your library"
-                    android:textColor="#A0A0A0"
-                    android:textSize="12sp"
-                    android:singleLine="true"
-                    android:ellipsize="end"
-                    android:layout_marginTop="4dp" />
-            </LinearLayout>
+                android:text="Offline Songs"
+                android:textColor="#FF7043"
+                android:textSize="13sp"
+                android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- All Songs / Recently Played Header -->
-        <TextView
+        <ProgressBar
+            android:id="@+id/loadingBar"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Your library  ›"
-            android:textColor="#FFFFFF"
-            android:textSize="19sp"
-            android:textStyle="bold"
-            android:layout_marginBottom="8dp" />
+            android:layout_gravity="center"
+            android:visibility="gone"
+            android:layout_marginVertical="10dp" />
 
+        <!-- Song List (Offline & Online) -->
         <ListView
             android:id="@+id/songListView"
             android:layout_width="match_parent"
@@ -137,7 +113,7 @@
             android:scrollbars="none" />
     </LinearLayout>
 
-    <!-- Bottom Floating Area (Mini Player + Navigation Bar) -->
+    <!-- Bottom Floating Mini Player & Navigation -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -146,7 +122,6 @@
         android:paddingHorizontal="12dp"
         android:paddingBottom="12dp">
 
-        <!-- Floating Mini Player -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="64dp"
@@ -186,7 +161,7 @@
                     android:id="@+id/currentSongArtist"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Local Storage"
+                    android:text="MIHIX Player"
                     android:textColor="#B0B0B0"
                     android:textSize="12sp"
                     android:singleLine="true" />
@@ -210,42 +185,32 @@
                 android:layout_marginStart="4dp" />
         </LinearLayout>
 
-        <!-- Bottom Floating Nav Pill -->
+        <!-- Bottom Nav Bar -->
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="56dp"
+            android:layout_height="54dp"
             android:orientation="horizontal"
             android:background="@drawable/bg_nav_pill"
             android:gravity="center">
 
             <TextView
-                android:id="@+id/navHome"
+                android:id="@+id/navOffline"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1"
                 android:gravity="center"
-                android:text="Home"
+                android:text="My Storage"
                 android:textColor="#FF7043"
                 android:textStyle="bold"
                 android:textSize="13sp" />
 
             <TextView
-                android:id="@+id/navShuffle"
+                android:id="@+id/navTrending"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1"
                 android:gravity="center"
-                android:text="Shuffle"
-                android:textColor="#CCCCCC"
-                android:textSize="13sp" />
-
-            <TextView
-                android:id="@+id/navLibrary"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:gravity="center"
-                android:text="Library"
+                android:text="Trending Online"
                 android:textColor="#CCCCCC"
                 android:textSize="13sp" />
         </LinearLayout>
