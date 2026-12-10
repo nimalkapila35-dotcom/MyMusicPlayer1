@@ -1,11 +1,11 @@
 package com.example.musicplayer
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.media.AudioAttributes
 import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.net.Uri
@@ -16,23 +16,16 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import android.webkit.WebChromeClient
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.*
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
-import org.schabi.newpipe.extractor.NewPipe
-import org.schabi.newpipe.extractor.ServiceList
-import org.schabi.newpipe.extractor.downloader.Downloader
-import org.schabi.newpipe.extractor.downloader.Request as NPRequest
-import org.schabi.newpipe.extractor.downloader.Response as NPResponse
-import org.schabi.newpipe.extractor.localization.Localization
-import org.schabi.newpipe.extractor.stream.StreamInfo
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
-import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 data class Song(
@@ -43,45 +36,6 @@ data class Song(
     val isOnline: Boolean = false,
     val thumbUrl: String = ""
 )
-
-class OkHttpDownloader : Downloader() {
-    private val client = OkHttpClient.Builder()
-        .readTimeout(15, TimeUnit.SECONDS)
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .build()
-
-    override fun execute(request: NPRequest): NPResponse {
-        val url = request.url()
-        val bodyBytes = request.dataToSend()
-        val reqBuilder = Request.Builder().url(url)
-
-        val headers = request.headers()
-        if (!headers.containsKey("User-Agent")) {
-            reqBuilder.addHeader(
-                "User-Agent",
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-            )
-        }
-
-        headers.forEach { (key, values) ->
-            values.forEach { value -> reqBuilder.addHeader(key, value) }
-        }
-
-        if (bodyBytes != null) {
-            reqBuilder.post(bodyBytes.toRequestBody(null))
-        }
-
-        val response = client.newCall(reqBuilder.build()).execute()
-        val responseBody = response.body?.string() ?: ""
-        return NPResponse(
-            response.code,
-            response.message,
-            response.headers.toMultimap(),
-            responseBody,
-            response.request.url.toString()
-        )
-    }
-}
 
 class MainActivity : Activity() {
 
@@ -97,18 +51,17 @@ class MainActivity : Activity() {
 
     private var songList = ArrayList<Song>()
     private var mediaPlayer: MediaPlayer? = null
+    private var webPlayer: WebView? = null
+    private var isOnlinePlaying = false
+    private var isPlayingNow = false
     private var currentIndex = 0
     private val localArtCache = HashMap<Long, Bitmap?>()
     private val onlineArtCache = HashMap<String, Bitmap?>()
 
+    @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
-
-        try {
-            NewPipe.init(OkHttpDownloader(), Localization.DEFAULT)
-        } catch (_: Exception) {
-        }
 
         songListView = findViewById(R.id.songListView)
         currentSongTitle = findViewById(R.id.currentSongTitle)
@@ -119,6 +72,16 @@ class MainActivity : Activity() {
         btnNext = findViewById(R.id.btnNext)
         edtSearch = findViewById(R.id.edtSearch)
         loadingBar = findViewById(R.id.loadingBar)
+
+        // Hidden WebView for 100% reliable YouTube Audio Playback
+        webPlayer = WebView(this).apply {
+            settings.javaScriptEnabled = true
+            settings.mediaPlaybackRequiresUserGesture = false
+            settings.domStorageEnabled = true
+            settings.cacheMode = WebSettings.LOAD_DEFAULT
+            webChromeClient = WebChromeClient()
+            webViewClient = WebViewClient()
+        }
 
         checkPermissionAndLoadOffline()
 
@@ -147,14 +110,28 @@ class MainActivity : Activity() {
         }
 
         btnPlayPause.setOnClickListener {
-            if (mediaPlayer == null && songList.isNotEmpty()) {
-                playSong(currentIndex)
-            } else if (mediaPlayer?.isPlaying == true) {
-                mediaPlayer?.pause()
-                btnPlayPause.setImageResource(android.R.drawable.ic_media_play)
+            if (songList.isEmpty()) return@setOnClickListener
+
+            if (isOnlinePlaying) {
+                if (isPlayingNow) {
+                    webPlayer?.evaluateJavascript("document.querySelector('video').pause();", null)
+                    isPlayingNow = false
+                    btnPlayPause.setImageResource(android.R.drawable.ic_media_play)
+                } else {
+                    webPlayer?.evaluateJavascript("document.querySelector('video').play();", null)
+                    isPlayingNow = true
+                    btnPlayPause.setImageResource(android.R.drawable.ic_media_pause)
+                }
             } else {
-                mediaPlayer?.start()
-                btnPlayPause.setImageResource(android.R.drawable.ic_media_pause)
+                if (mediaPlayer == null) {
+                    playSong(currentIndex)
+                } else if (mediaPlayer?.isPlaying == true) {
+                    mediaPlayer?.pause()
+                    btnPlayPause.setImageResource(android.R.drawable.ic_media_play)
+                } else {
+                    mediaPlayer?.start()
+                    btnPlayPause.setImageResource(android.R.drawable.ic_media_pause)
+                }
             }
         }
 
@@ -332,9 +309,11 @@ class MainActivity : Activity() {
     private fun playSong(index: Int) {
         val song = songList[index]
         currentSongTitle.text = song.title
-        currentSongArtist.text = if (song.isOnline) "Loading audio..." else song.artist
+        currentSongArtist.text = song.artist
 
         if (!song.isOnline) {
+            isOnlinePlaying = false
+            webPlayer?.loadUrl("about:blank")
             mediaPlayer?.release()
             mediaPlayer = MediaPlayer().apply {
                 setDataSource(song.pathOrId)
@@ -345,52 +324,25 @@ class MainActivity : Activity() {
             btnPlayPause.setImageResource(android.R.drawable.ic_media_pause)
             getLocalAlbumArt(song)?.let { imgMiniArt.setImageBitmap(it) }
         } else {
+            isOnlinePlaying = true
+            isPlayingNow = true
+            mediaPlayer?.release()
+            mediaPlayer = null
             loadOnlineThumb(song.thumbUrl, imgMiniArt)
-            thread {
-                try {
-                    val watchUrl = "https://www.youtube.com/watch?v=${song.pathOrId}"
-                    val streamInfo = StreamInfo.getInfo(ServiceList.YouTube, watchUrl)
-                    val audioStreams = streamInfo.audioStreams
+            btnPlayPause.setImageResource(android.R.drawable.ic_media_pause)
 
-                    val bestStream = audioStreams.firstOrNull { it.format?.suffix == "m4a" }
-                        ?: audioStreams.firstOrNull()
+            val embedHtml = """
+                <!DOCTYPE html>
+                <html>
+                <body style="margin:0;background:#000;">
+                <iframe id="player" width="100%" height="100%"
+                src="https://www.youtube.com/embed/${song.pathOrId}?autoplay=1&playsinline=1&controls=0"
+                frameborder="0" allow="autoplay; encrypted-media"></iframe>
+                </body>
+                </html>
+            """.trimIndent()
 
-                    val streamUrl = bestStream?.content
-
-                    runOnUiThread {
-                        if (!streamUrl.isNullOrEmpty()) {
-                            try {
-                                mediaPlayer?.release()
-                                mediaPlayer = MediaPlayer().apply {
-                                    setAudioAttributes(
-                                        AudioAttributes.Builder()
-                                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                                            .setUsage(AudioAttributes.USAGE_MEDIA)
-                                            .build()
-                                    )
-                                    setDataSource(streamUrl)
-                                    prepareAsync()
-                                    setOnPreparedListener {
-                                        start()
-                                        currentSongArtist.text = song.artist
-                                        btnPlayPause.setImageResource(android.R.drawable.ic_media_pause)
-                                    }
-                                    setOnCompletionListener { btnNext.performClick() }
-                                }
-                            } catch (e: Exception) {
-                                currentSongArtist.text = "Player error: ${e.message}"
-                            }
-                        } else {
-                            currentSongArtist.text = "No audio stream found"
-                        }
-                    }
-                } catch (e: Exception) {
-                    runOnUiThread {
-                        currentSongArtist.text = "Stream unavailable"
-                        Toast.makeText(this, "Error: ${e.message}", Toast.LENGTH_LONG).show()
-                    }
-                }
-            }
+            webPlayer?.loadDataWithBaseURL("https://www.youtube.com", embedHtml, "text/html", "UTF-8", null)
         }
     }
 
@@ -428,5 +380,6 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         super.onDestroy()
         mediaPlayer?.release()
+        webPlayer?.destroy()
     }
 }
