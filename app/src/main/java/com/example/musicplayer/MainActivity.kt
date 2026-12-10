@@ -1,11 +1,11 @@
 package com.example.musicplayer
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.media.AudioAttributes
 import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.net.Uri
@@ -16,6 +16,10 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import android.webkit.WebChromeClient
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.*
 import org.json.JSONArray
 import org.json.JSONObject
@@ -47,10 +51,14 @@ class MainActivity : Activity() {
 
     private var songList = ArrayList<Song>()
     private var mediaPlayer: MediaPlayer? = null
+    private var webPlayer: WebView? = null
+    private var isOnlinePlaying = false
+    private var isPlayingNow = false
     private var currentIndex = 0
     private val localArtCache = HashMap<Long, Bitmap?>()
     private val onlineArtCache = HashMap<String, Bitmap?>()
 
+    @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
@@ -65,6 +73,7 @@ class MainActivity : Activity() {
         edtSearch = findViewById(R.id.edtSearch)
         loadingBar = findViewById(R.id.loadingBar)
 
+        setupMobileWebPlayer()
         checkPermissionAndLoadOffline()
 
         findViewById<TextView>(R.id.btnSearch).setOnClickListener {
@@ -93,14 +102,27 @@ class MainActivity : Activity() {
 
         btnPlayPause.setOnClickListener {
             if (songList.isEmpty()) return@setOnClickListener
-            if (mediaPlayer == null) {
-                playSong(currentIndex)
-            } else if (mediaPlayer?.isPlaying == true) {
-                mediaPlayer?.pause()
-                btnPlayPause.setImageResource(android.R.drawable.ic_media_play)
+
+            if (isOnlinePlaying) {
+                if (isPlayingNow) {
+                    webPlayer?.evaluateJavascript("document.querySelectorAll('video').forEach(v => v.pause());", null)
+                    isPlayingNow = false
+                    btnPlayPause.setImageResource(android.R.drawable.ic_media_play)
+                } else {
+                    webPlayer?.evaluateJavascript("document.querySelectorAll('video').forEach(v => { v.muted = false; v.volume = 1.0; v.play(); });", null)
+                    isPlayingNow = true
+                    btnPlayPause.setImageResource(android.R.drawable.ic_media_pause)
+                }
             } else {
-                mediaPlayer?.start()
-                btnPlayPause.setImageResource(android.R.drawable.ic_media_pause)
+                if (mediaPlayer == null) {
+                    playSong(currentIndex)
+                } else if (mediaPlayer?.isPlaying == true) {
+                    mediaPlayer?.pause()
+                    btnPlayPause.setImageResource(android.R.drawable.ic_media_play)
+                } else {
+                    mediaPlayer?.start()
+                    btnPlayPause.setImageResource(android.R.drawable.ic_media_pause)
+                }
             }
         }
 
@@ -110,6 +132,48 @@ class MainActivity : Activity() {
                 playSong(currentIndex)
             }
         }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun setupMobileWebPlayer() {
+        webPlayer = WebView(this).apply {
+            alpha = 0.01f
+            settings.javaScriptEnabled = true
+            settings.mediaPlaybackRequiresUserGesture = false
+            settings.domStorageEnabled = true
+            settings.databaseEnabled = true
+            settings.cacheMode = WebSettings.LOAD_DEFAULT
+            settings.userAgentString = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+            webChromeClient = WebChromeClient()
+            webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    if (url != null && url.contains("watch?v=")) {
+                        // Force unmute and play HTML5 video on m.youtube.com
+                        val jsUnmuteAndPlay = """
+                            (function() {
+                                var attempts = 0;
+                                var timer = setInterval(function() {
+                                    attempts++;
+                                    var v = document.querySelector('video');
+                                    if (v) {
+                                        v.muted = false;
+                                        v.volume = 1.0;
+                                        v.play();
+                                    }
+                                    var unmuteBtn = document.querySelector('.ytp-unmute');
+                                    if (unmuteBtn) unmuteBtn.click();
+                                    if (attempts > 25) clearInterval(timer);
+                                }, 400);
+                            })();
+                        """.trimIndent()
+                        view?.evaluateJavascript(jsUnmuteAndPlay, null)
+                    }
+                }
+            }
+        }
+        // Give proper size so mobile YouTube initializes audio pipeline
+        addContentView(webPlayer, ViewGroup.LayoutParams(320, 180))
     }
 
     private fun checkPermissionAndLoadOffline() {
@@ -249,89 +313,6 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun getVisitorData(): String {
-        return try {
-            val url = URL("https://www.youtube.com/youtubei/v1/visitor_id?prettyPrint=false")
-            val conn = url.openConnection() as HttpURLConnection
-            conn.requestMethod = "POST"
-            conn.setRequestProperty("Content-Type", "application/json")
-            conn.doOutput = true
-            val body = """{"context":{"client":{"clientName":"TVHTML5_SIMPLY_EMBEDDED_PLAYER","clientVersion":"2.0"}}}"""
-            OutputStreamWriter(conn.outputStream).use { it.write(body) }
-            val json = JSONObject(conn.inputStream.bufferedReader().readText())
-            json.optJSONObject("responseContext")?.optString("visitorData", "") ?: ""
-        } catch (_: Exception) {
-            ""
-        }
-    }
-
-    private fun fetchAudioUrlTVClient(videoId: String): Pair<String, String>? {
-        val visitorData = getVisitorData()
-        val ua = "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version"
-        try {
-            val url = URL("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
-            val conn = url.openConnection() as HttpURLConnection
-            conn.requestMethod = "POST"
-            conn.setRequestProperty("Content-Type", "application/json")
-            conn.setRequestProperty("User-Agent", ua)
-            if (visitorData.isNotEmpty()) {
-                conn.setRequestProperty("X-Goog-Visitor-Id", visitorData)
-            }
-            conn.doOutput = true
-            conn.connectTimeout = 10000
-
-            val thirdParty = JSONObject().apply {
-                put("embedUrl", "https://www.youtube.com/")
-            }
-            val client = JSONObject().apply {
-                put("clientName", "TVHTML5_SIMPLY_EMBEDDED_PLAYER")
-                put("clientVersion", "2.0")
-                if (visitorData.isNotEmpty()) put("visitorData", visitorData)
-            }
-            val context = JSONObject().apply {
-                put("client", client)
-                put("thirdParty", thirdParty)
-            }
-            val payload = JSONObject().apply {
-                put("context", context)
-                put("videoId", videoId)
-                put("contentCheckOk", true)
-                put("racyCheckOk", true)
-            }
-
-            OutputStreamWriter(conn.outputStream).use { it.write(payload.toString()) }
-            val json = JSONObject(conn.inputStream.bufferedReader().readText())
-            val streamingData = json.optJSONObject("streamingData") ?: return null
-
-            // Check adaptiveFormats first (audio/mp4)
-            val adaptive = streamingData.optJSONArray("adaptiveFormats")
-            if (adaptive != null) {
-                for (i in 0 until adaptive.length()) {
-                    val fmt = adaptive.optJSONObject(i) ?: continue
-                    val mime = fmt.optString("mimeType", "")
-                    val streamUrl = fmt.optString("url", "")
-                    if (mime.startsWith("audio/mp4") && streamUrl.isNotEmpty()) {
-                        return Pair(streamUrl, ua)
-                    }
-                }
-            }
-
-            // Fallback to combined formats (format 18 - mp4 audio+video)
-            val formats = streamingData.optJSONArray("formats")
-            if (formats != null) {
-                for (i in 0 until formats.length()) {
-                    val fmt = formats.optJSONObject(i) ?: continue
-                    val streamUrl = fmt.optString("url", "")
-                    if (streamUrl.isNotEmpty()) {
-                        return Pair(streamUrl, ua)
-                    }
-                }
-            }
-        } catch (_: Exception) {
-        }
-        return null
-    }
-
     private fun updateListView() {
         songListView.adapter = object : BaseAdapter() {
             override fun getCount(): Int = songList.size
@@ -361,9 +342,11 @@ class MainActivity : Activity() {
     private fun playSong(index: Int) {
         val song = songList[index]
         currentSongTitle.text = song.title
-        currentSongArtist.text = if (song.isOnline) "Connecting..." else song.artist
+        currentSongArtist.text = song.artist
 
         if (!song.isOnline) {
+            isOnlinePlaying = false
+            webPlayer?.loadUrl("about:blank")
             mediaPlayer?.release()
             mediaPlayer = MediaPlayer().apply {
                 setDataSource(song.pathOrId)
@@ -374,46 +357,15 @@ class MainActivity : Activity() {
             btnPlayPause.setImageResource(android.R.drawable.ic_media_pause)
             getLocalAlbumArt(song)?.let { imgMiniArt.setImageBitmap(it) }
         } else {
+            isOnlinePlaying = true
+            isPlayingNow = true
+            mediaPlayer?.release()
+            mediaPlayer = null
             loadOnlineThumb(song.thumbUrl, imgMiniArt)
-            thread {
-                val streamData = fetchAudioUrlTVClient(song.pathOrId)
-                runOnUiThread {
-                    if (streamData != null) {
-                        val streamUrl = streamData.first
-                        val ua = streamData.second
-                        try {
-                            mediaPlayer?.release()
-                            val headers = HashMap<String, String>()
-                            headers["User-Agent"] = ua
-                            mediaPlayer = MediaPlayer().apply {
-                                setAudioAttributes(
-                                    AudioAttributes.Builder()
-                                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                                        .build()
-                                )
-                                setDataSource(this@MainActivity, Uri.parse(streamUrl), headers)
-                                prepareAsync()
-                                setOnPreparedListener {
-                                    start()
-                                    currentSongArtist.text = song.artist
-                                    btnPlayPause.setImageResource(android.R.drawable.ic_media_pause)
-                                }
-                                setOnErrorListener { _, what, extra ->
-                                    currentSongArtist.text = "Player error ($what/$extra)"
-                                    true
-                                }
-                                setOnCompletionListener { btnNext.performClick() }
-                            }
-                        } catch (e: Exception) {
-                            currentSongArtist.text = "Error: ${e.message}"
-                        }
-                    } else {
-                        currentSongArtist.text = "Could not fetch stream"
-                        Toast.makeText(this, "Stream blocked for this track", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }
+            btnPlayPause.setImageResource(android.R.drawable.ic_media_pause)
+
+            // Load official mobile YouTube watch page directly
+            webPlayer?.loadUrl("https://m.youtube.com/watch?v=${song.pathOrId}")
         }
     }
 
@@ -451,5 +403,6 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         super.onDestroy()
         mediaPlayer?.release()
+        webPlayer?.destroy()
     }
 }
