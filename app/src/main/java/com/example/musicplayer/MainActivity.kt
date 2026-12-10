@@ -73,15 +73,18 @@ class MainActivity : Activity() {
         edtSearch = findViewById(R.id.edtSearch)
         loadingBar = findViewById(R.id.loadingBar)
 
-        // Hidden WebView for 100% reliable YouTube Audio Playback
+        // Attach 1x1 WebView to Activity Window so Android allows audio playback
         webPlayer = WebView(this).apply {
+            alpha = 0.01f
             settings.javaScriptEnabled = true
             settings.mediaPlaybackRequiresUserGesture = false
             settings.domStorageEnabled = true
             settings.cacheMode = WebSettings.LOAD_DEFAULT
+            settings.userAgentString = "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
             webChromeClient = WebChromeClient()
             webViewClient = WebViewClient()
         }
+        addContentView(webPlayer, ViewGroup.LayoutParams(2, 2))
 
         checkPermissionAndLoadOffline()
 
@@ -114,11 +117,11 @@ class MainActivity : Activity() {
 
             if (isOnlinePlaying) {
                 if (isPlayingNow) {
-                    webPlayer?.evaluateJavascript("document.querySelector('video').pause();", null)
+                    webPlayer?.evaluateJavascript("if(window.ytPlayer){ytPlayer.pauseVideo();}", null)
                     isPlayingNow = false
                     btnPlayPause.setImageResource(android.R.drawable.ic_media_play)
                 } else {
-                    webPlayer?.evaluateJavascript("document.querySelector('video').play();", null)
+                    webPlayer?.evaluateJavascript("if(window.ytPlayer){ytPlayer.playVideo();}", null)
                     isPlayingNow = true
                     btnPlayPause.setImageResource(android.R.drawable.ic_media_pause)
                 }
@@ -331,18 +334,40 @@ class MainActivity : Activity() {
             loadOnlineThumb(song.thumbUrl, imgMiniArt)
             btnPlayPause.setImageResource(android.R.drawable.ic_media_pause)
 
-            val embedHtml = """
+            val iframeApiHtml = """
                 <!DOCTYPE html>
                 <html>
                 <body style="margin:0;background:#000;">
-                <iframe id="player" width="100%" height="100%"
-                src="https://www.youtube.com/embed/${song.pathOrId}?autoplay=1&playsinline=1&controls=0"
-                frameborder="0" allow="autoplay; encrypted-media"></iframe>
+                <div id="player"></div>
+                <script src="https://www.youtube.com/iframe_api"></script>
+                <script>
+                    var ytPlayer;
+                    function onYouTubeIframeAPIReady() {
+                        ytPlayer = new YT.Player('player', {
+                            height: '200',
+                            width: '200',
+                            videoId: '${song.pathOrId}',
+                            playerVars: {
+                                'autoplay': 1,
+                                'playsinline': 1,
+                                'controls': 0,
+                                'origin': 'https://www.youtube.com'
+                            },
+                            events: {
+                                'onReady': function(event) {
+                                    event.target.unMute();
+                                    event.target.setVolume(100);
+                                    event.target.playVideo();
+                                }
+                            }
+                        });
+                    }
+                </script>
                 </body>
                 </html>
             """.trimIndent()
 
-            webPlayer?.loadDataWithBaseURL("https://www.youtube.com", embedHtml, "text/html", "UTF-8", null)
+            webPlayer?.loadDataWithBaseURL("https://www.youtube.com", iframeApiHtml, "text/html", "UTF-8", null)
         }
     }
 
