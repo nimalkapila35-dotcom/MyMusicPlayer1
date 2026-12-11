@@ -41,6 +41,8 @@ class MainActivity : Activity() {
     private lateinit var recentSection: LinearLayout
     private lateinit var recentContainer: LinearLayout
     private lateinit var mixesContainer: LinearLayout
+    private lateinit var vibePlaylistsContainer: LinearLayout
+    private lateinit var txtVibePlaylistsHeader: TextView
     private lateinit var trendingContainer: LinearLayout
     private lateinit var infiniteFeedContainer: LinearLayout
     private lateinit var infiniteLoadingBar: ProgressBar
@@ -135,7 +137,9 @@ class MainActivity : Activity() {
 
         homeScrollView = findViewById(R.id.homeScrollView); listPageContainer = findViewById(R.id.listPageContainer)
         recentSection = findViewById(R.id.recentSection); recentContainer = findViewById(R.id.recentContainer)
-        mixesContainer = findViewById(R.id.mixesContainer); trendingContainer = findViewById(R.id.trendingContainer)
+        mixesContainer = findViewById(R.id.mixesContainer)
+        vibePlaylistsContainer = findViewById(R.id.vibePlaylistsContainer); txtVibePlaylistsHeader = findViewById(R.id.txtVibePlaylistsHeader)
+        trendingContainer = findViewById(R.id.trendingContainer)
         infiniteFeedContainer = findViewById(R.id.infiniteFeedContainer); infiniteLoadingBar = findViewById(R.id.infiniteLoadingBar)
         playlistsStripContainer = findViewById(R.id.playlistsStripContainer); btnDeletePlaylist = findViewById(R.id.btnDeletePlaylist)
         songListView = findViewById(R.id.songListView); suggestionListView = findViewById(R.id.suggestionListView)
@@ -212,7 +216,79 @@ class MainActivity : Activity() {
         btnAutoPlayToggle.setTextColor(Color.parseColor(if (isAutoPlayEnabled) "#FF7043" else "#888888"))
     }
 
-    // 🎯 DETECT VIBE / GENRE / LANGUAGE & QUEUE DIFFERENT MATCHING SONGS (NEVER DUPLICATE VERSIONS)
+    // 🎵 MATCHING YOUTUBE PLAYLISTS / MIXES ROW ABOVE TRENDING & NEW RELEASES
+    private fun updateVibePlaylistsRow(seedSong: Song?) {
+        val labelAndQuery = if (seedSong == null) {
+            "YouTube Playlists for you" to "Sinhala & English hit songs playlist mix"
+        } else {
+            val text = "${seedSong.title} ${seedSong.artist}".lowercase()
+            when {
+                text.contains("slowed") || text.contains("reverb") || text.contains("lofi") ->
+                    "Slowed & Reverb Playlists" to "Slowed and reverb songs playlist mix"
+                text.contains("nonstop") || text.contains("mashup") || text.contains("dj") || text.contains("remix") ->
+                    "Nonstop & DJ Playlists" to "Sinhala nonstop dj mashup playlist"
+                text.contains("hindi") || text.contains("bollywood") || text.contains("arijit") || text.contains("jubin") ->
+                    "Hindi & Bollywood Playlists" to "Bollywood romantic hits playlist jukebox"
+                text.contains("tamil") || text.contains("anirudh") || text.contains("sid sriram") ->
+                    "Tamil Hit Playlists" to "Tamil hit songs playlist jukebox"
+                listOf("sitha", "mage", "oba", "adare", "nethu", "hitha", "mal", "kawda", "pera", "sandawathi", "sinhala", "hiru", "derana").any { text.contains(it) } ->
+                    "Sinhala Playlists for you" to "${seedSong.artist} Sinhala songs playlist mix"
+                seedSong.title.matches(Regex("^[a-zA-Z0-9\\s\\-()&'.,!|]+$")) &&
+                    !listOf("sinhala", "lanka", "colombo", "cover", "mashup").any { text.contains(it) } ->
+                    "English Playlists for you" to "${seedSong.artist} English pop playlist mix"
+                else ->
+                    "Playlists matching your vibe" to "${seedSong.artist} songs playlist jukebox"
+            }
+        }
+
+        txtVibePlaylistsHeader.text = "${labelAndQuery.first}  ›"
+        fetchSongs(labelAndQuery.second, 10) { playlists ->
+            if (playlists.isNotEmpty()) {
+                addToKnownPool(playlists)
+                saveSongListCache("CACHE_VIBE_PLAYLISTS", playlists)
+                renderVibePlaylists(playlists)
+            }
+        }
+    }
+
+    private fun renderVibePlaylists(list: List<Song>) {
+        vibePlaylistsContainer.removeAllViews()
+        list.forEach { pl ->
+            vibePlaylistsContainer.addView(createPlaylistCard(pl, list))
+        }
+    }
+
+    private fun createPlaylistCard(s: Song, q: List<Song>): View {
+        val dp = resources.displayMetrics.density
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams((148 * dp).toInt(), -2).apply { marginEnd = (12 * dp).toInt() }
+            val img = ImageView(context).apply {
+                layoutParams = LinearLayout.LayoutParams((148 * dp).toInt(), (148 * dp).toInt())
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                setBackgroundColor(Color.parseColor("#222222"))
+            }
+            loadOnlineThumb(s.thumbUrl, img, false)
+            val t = TextView(context).apply {
+                text = s.title; setTextColor(Color.WHITE); textSize = 13f
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(0, (6 * dp).toInt(), 0, 0)
+            }
+            val a = TextView(context).apply {
+                text = "Playlist • ${s.artist}"; setTextColor(Color.parseColor("#FF7043")); textSize = 11f
+                maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+            }
+            addView(img); addView(t); addView(a)
+            setOnClickListener {
+                bounce(it)
+                isPlayingFromPlaylist = false
+                songList = ArrayList(q)
+                currentIndex = q.indexOf(s).coerceAtLeast(0)
+                playSong(currentIndex, userPicked = true)
+            }
+        }
+    }
+
     private fun detectVibeQuery(song: Song): String {
         val text = "${song.title} ${song.artist}".lowercase()
         return when {
@@ -226,7 +302,6 @@ class MainActivity : Activity() {
                 "latest tamil hit songs playlist"
             text.contains("rap") || text.contains("hip hop") || text.contains("drill") ->
                 "sinhala rap hip hop hit songs"
-            // Check if title has Sinhala keywords or English-only pop words
             listOf("sitha", "mage", "oba", "adare", "nethu", "hitha", "mal", "kawda", "pera", "sandawathi", "sinhala", "hiru", "derana").any { text.contains(it) } ->
                 "popular sinhala love songs hits 2026"
             song.title.matches(Regex("^[a-zA-Z0-9\\s\\-()&'.,!|]+$")) &&
@@ -242,7 +317,6 @@ class MainActivity : Activity() {
         val refWords = reference.title.lowercase().replace(Regex("[^a-z0-9\\s]"), " ")
             .split(" ").filter { it.length > 3 && it !in setOf("official", "video", "audio", "song", "songs", "slowed", "reverb", "cover", "remix", "nonstop", "music", "lyrics") }
         val candTitle = candidate.title.lowercase()
-        // If 2 or more significant words match, it's likely another version of the exact same song -> skip it
         val overlap = refWords.count { candTitle.contains(it) }
         return overlap < 2
     }
@@ -251,7 +325,6 @@ class MainActivity : Activity() {
         if (!isAutoPlayEnabled || isPlayingFromPlaylist || !seedSong.isOnline) return
         if (!resetTail && currentIndex < songList.size - 2) return
 
-        // When user directly picks a song, clear old search list after currentIndex so next song matches THIS song's vibe
         if (resetTail && currentIndex < songList.size - 1) {
             songList.subList(currentIndex + 1, songList.size).clear()
         }
@@ -273,7 +346,6 @@ class MainActivity : Activity() {
                 addToKnownPool(filtered)
                 filtered.forEach { songList.add(it); existingIds.add(it.pathOrId) }
             } else {
-                // Fallback from known pool of different songs
                 knownSongsPool.filter { !existingIds.contains(it.pathOrId) && isDifferentSong(it, seedSong) }
                     .shuffled().take(5).forEach { songList.add(it) }
             }
@@ -420,11 +492,15 @@ class MainActivity : Activity() {
 
     private fun loadDashboard() {
         refreshRecent()
-        addToKnownPool(getRecentSongs() + getLikedSongs())
+        val recents = getRecentSongs()
+        addToKnownPool(recents + getLikedSongs())
         getCachedSongList("CACHE_MIXES").let { if (it.isNotEmpty()) { addToKnownPool(it); renderMixes(it) } }
+        getCachedSongList("CACHE_VIBE_PLAYLISTS").let { if (it.isNotEmpty()) { addToKnownPool(it); renderVibePlaylists(it) } }
         getCachedSongList("CACHE_TRENDING").let { if (it.isNotEmpty()) { addToKnownPool(it); renderTrending(it) } }
+
         val taste = getSharedPreferences("MIHIX_PREFS", Context.MODE_PRIVATE).getString("LAST_TASTE", "") ?: ""
         fetchSongs(if (taste.isNotEmpty()) "$taste mix" else "Sinhala hit songs", 5) { if (it.isNotEmpty()) { addToKnownPool(it); saveSongListCache("CACHE_MIXES", it); renderMixes(it) } }
+        updateVibePlaylistsRow(recents.firstOrNull())
         fetchSongs("Trending Sinhala & English songs 2026", 12) { if (it.isNotEmpty()) { addToKnownPool(it); saveSongListCache("CACHE_TRENDING", it); renderTrending(it) } }
         loadMoreHorizontalRows()
     }
@@ -797,7 +873,6 @@ class MainActivity : Activity() {
         seekBarTime.progress = 0; txtCurrentTime.text = "0:00"; txtRemainingTime.text = "-0:00"
         try { val i = Intent(this, MusicService::class.java).putExtra("TITLE", s.title).putExtra("ARTIST", s.artist); if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i) } catch (_: Throwable) {}
 
-        // Build matching vibe queue (if user picked a song directly, replace tail so next song matches THIS song's genre/language)
         if (isAutoPlayEnabled && !isPlayingFromPlaylist) fillSmartVibeQueue(s, resetTail = userPicked)
 
         if (!s.isOnline) {
@@ -805,7 +880,9 @@ class MainActivity : Activity() {
             mediaPlayer = MediaPlayer().apply { setDataSource(s.pathOrId); prepare(); start(); fxManager.applyToOffline(this); setOnCompletionListener { playNext(manual = false) } }
             setPlayIcons(true); val art = getLocalAlbumArt(s); imgMiniArt.setImageBitmap(art); imgFullArt.setImageBitmap(art); animateAmbientBackground(fullPlayerLayout, art)
         } else {
-            saveRecentSong(s); addToKnownPool(listOf(s)); if (homeScrollView.visibility == View.VISIBLE) refreshRecent()
+            saveRecentSong(s); addToKnownPool(listOf(s))
+            if (homeScrollView.visibility == View.VISIBLE) refreshRecent()
+            if (userPicked) updateVibePlaylistsRow(s)
             isOnlinePlaying = true; isPlayingNow = true; mediaPlayer?.release(); mediaPlayer = null
             loadOnlineThumb(s.thumbUrl, imgMiniArt, false); loadOnlineThumb(s.thumbUrl, imgFullArt, true) { animateAmbientBackground(fullPlayerLayout, it) }
             setPlayIcons(true); webPlayer?.loadUrl("https://m.youtube.com/watch?v=${s.pathOrId}")
