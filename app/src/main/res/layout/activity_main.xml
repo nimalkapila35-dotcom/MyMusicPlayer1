@@ -26,49 +26,17 @@
                 android:layout_weight="1"
                 android:orientation="vertical">
 
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="🎵 MIHIX"
-                    android:textColor="#FF7043"
-                    android:textSize="13sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/txtGreeting"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Good morning"
-                    android:textColor="#FFFFFF"
-                    android:textSize="24sp"
-                    android:textStyle="bold" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="🎵 MIHIX" android:textColor="#FF7043" android:textSize="13sp" android:textStyle="bold" />
+                <TextView android:id="@+id/txtGreeting" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Good morning" android:textColor="#FFFFFF" android:textSize="24sp" android:textStyle="bold" />
             </LinearLayout>
 
-            <LinearLayout
-                android:id="@+id/btnHqToggle"
-                android:layout_width="wrap_content"
-                android:layout_height="36dp"
-                android:orientation="horizontal"
-                android:background="@drawable/bg_card_rounded"
-                android:gravity="center_vertical"
-                android:paddingHorizontal="12dp">
-
+            <LinearLayout android:id="@+id/btnHqToggle" android:layout_width="wrap_content" android:layout_height="36dp" android:orientation="horizontal" android:background="@drawable/bg_card_rounded" android:gravity="center_vertical" android:paddingHorizontal="12dp">
                 <TextView android:id="@+id/txtHqDot" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="● " android:textColor="#FF7043" android:textSize="11sp" />
                 <TextView android:id="@+id/txtHqLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="HQ ON" android:textColor="#FF7043" android:textSize="11sp" android:textStyle="bold" />
             </LinearLayout>
         </LinearLayout>
 
-        <LinearLayout
-            android:id="@+id/searchBarContainer"
-            android:layout_width="match_parent"
-            android:layout_height="46dp"
-            android:orientation="horizontal"
-            android:background="@drawable/bg_card_rounded"
-            android:gravity="center_vertical"
-            android:paddingHorizontal="14dp"
-            android:layout_marginBottom="6dp"
-            android:visibility="gone">
-
+        <LinearLayout android:id="@+id/searchBarContainer" android:layout_width="match_parent" android:layout_height="46dp" android:orientation="horizontal" android:background="@drawable/bg_card_rounded" android:gravity="center_vertical" android:paddingHorizontal="14dp" android:layout_marginBottom="6dp" android:visibility="gone">
             <EditText android:id="@+id/edtSearch" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:background="@android:color/transparent" android:hint="Search songs, artists..." android:textColor="#FFFFFF" android:textColorHint="#888888" android:textSize="14sp" android:singleLine="true" android:imeOptions="actionSearch" />
             <TextView android:id="@+id/btnSearch" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Go" android:textColor="#FF7043" android:textStyle="bold" android:textSize="14sp" android:paddingHorizontal="10dp" />
             <TextView android:id="@+id/btnCloseSearch" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="✕" android:textColor="#AAAAAA" android:textSize="16sp" />
@@ -78,15 +46,7 @@
     </LinearLayout>
 
     <!-- HOME FEED -->
-    <ScrollView
-        android:id="@+id/homeScrollView"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:layout_below="@id/topHeader"
-        android:paddingBottom="145dp"
-        android:clipToPadding="false"
-        android:scrollbars="none">
-
+    <ScrollView android:id="@+id/homeScrollView" android:layout_width="match_parent" android:layout_height="match_parent" android:layout_below="@id/topHeader" android:paddingBottom="145dp" android:clipToPadding="false" android:scrollbars="none">
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="18dp">
             <LinearLayout android:id="@+id/recentSection" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:layout_marginTop="6dp" android:layout_marginBottom="18dp" android:visibility="gone">
                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Recently played  ›" android:textColor="#FFFFFF" android:textSize="20sp" android:textStyle="bold" android:layout_marginBottom="10dp" />
@@ -106,7 +66,7 @@
     </ScrollView>
 
     <!-- SECONDARY LIST VIEW -->
-      <LinearLayout android:id="@+id/listPageContainer" android:layout_width="match_parent" android:layout_height="match_parent" android:layout_below="@id/topHeader" android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingBottom="140dp" android:visibility="gone">
+    <LinearLayout android:id="@+id/listPageContainer" android:layout_width="match_parent" android:layout_height="match_parent" android:layout_below="@id/topHeader" android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingBottom="140dp" android:visibility="gone">
         <TextView android:id="@+id/txtSectionTitle" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="My Local Library" android:textColor="#FFFFFF" android:textSize="19sp" android:textStyle="bold" android:layout_marginVertical="8dp" />
         <ProgressBar android:id="@+id/loadingBar" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center" android:visibility="gone" />
         <ListView android:id="@+id/songListView" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:divider="@android:color/transparent" android:dividerHeight="4dp" android:scrollbars="none" />
@@ -134,45 +94,20 @@
     </LinearLayout>
 
     <!-- FULL SCREEN EXPANDED PLAYER OVERLAY -->
-    <LinearLayout
-        android:id="@+id/fullPlayerLayout"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:orientation="vertical"
-        android:background="#121212"
-        android:paddingHorizontal="26dp"
-        android:paddingTop="18dp"
-        android:paddingBottom="28dp"
-        android:visibility="gone"
-        android:clickable="true"
-        android:focusable="true">
-
+    <LinearLayout android:id="@+id/fullPlayerLayout" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:background="#121212" android:paddingHorizontal="26dp" android:paddingTop="18dp" android:paddingBottom="28dp" android:visibility="gone" android:clickable="true" android:focusable="true">
         <LinearLayout android:id="@+id/btnMinimizePlayer" android:layout_width="match_parent" android:layout_height="36dp" android:gravity="center">
             <View android:layout_width="44dp" android:layout_height="5dp" android:background="#55FFFFFF" />
         </LinearLayout>
 
         <ImageView android:id="@+id/imgFullArt" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginVertical="18dp" android:scaleType="centerCrop" android:background="#1E1E1E" android:src="@android:drawable/ic_media_play" />
 
-        <!-- Title + Artist + Sound Effects (FX) Button -->
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="18dp">
             <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
                 <TextView android:id="@+id/txtFullTitle" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Song Title" android:textColor="#FFFFFF" android:textSize="21sp" android:textStyle="bold" android:singleLine="true" />
                 <TextView android:id="@+id/txtFullArtist" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Artist Name" android:textColor="#B3B3B3" android:textSize="14sp" android:singleLine="true" android:layout_marginTop="3dp" />
             </LinearLayout>
 
-            <!-- Sound Effects Button inside Full Cover Page -->
-            <TextView
-                android:id="@+id/btnOpenFx"
-                android:layout_width="wrap_content"
-                android:layout_height="38dp"
-                android:layout_marginStart="10dp"
-                android:background="@drawable/bg_card_rounded"
-                android:gravity="center"
-                android:paddingHorizontal="14dp"
-                android:text="🎛️ FX"
-                android:textColor="#FF7043"
-                android:textSize="13sp"
-                android:textStyle="bold" />
+            <TextView android:id="@+id/btnOpenFx" android:layout_width="wrap_content" android:layout_height="38dp" android:layout_marginStart="10dp" android:background="@drawable/bg_card_rounded" android:gravity="center" android:paddingHorizontal="14dp" android:text="🎛️ FX" android:textColor="#FF7043" android:textSize="13sp" android:textStyle="bold" />
         </LinearLayout>
 
         <SeekBar android:id="@+id/seekBarTime" android:layout_width="match_parent" android:layout_height="wrap_content" android:progressTint="#FFFFFF" android:thumbTint="#FFFFFF" android:progressBackgroundTint="#44FFFFFF" />
@@ -194,51 +129,95 @@
         </LinearLayout>
     </LinearLayout>
 
-    <!-- SOUND EFFECTS STUDIO OVERLAY (8D | Tune | Equalizer + Presets) -->
-    <LinearLayout
-        android:id="@+id/fxSheetLayout"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:orientation="vertical"
-        android:background="#181818"
-        android:paddingHorizontal="20dp"
-        android:paddingTop="14dp"
-        android:paddingBottom="24dp"
-        android:visibility="gone"
-        android:clickable="true"
-        android:focusable="true">
+    <!-- SOUND EFFECTS STUDIO OVERLAY (Pre-built Safe XML Sliders) -->
+    <LinearLayout android:id="@+id/fxSheetLayout" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:background="#181818" android:paddingHorizontal="20dp" android:paddingTop="14dp" android:paddingBottom="24dp" android:visibility="gone" android:clickable="true" android:focusable="true">
 
-        <!-- Close Handle -->
-        <LinearLayout android:id="@+id/btnCloseFx" android:layout_width="match_parent" android:layout_height="30dp" android:gravity="center">
+        <LinearLayout android:id="@+id/btnCloseFx" android:layout_width="match_parent" android:layout_height="34dp" android:gravity="center">
             <View android:layout_width="44dp" android:layout_height="5dp" android:background="#55FFFFFF" />
         </LinearLayout>
 
-        <!-- Title + Reset + Master Switch -->
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="14dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="12dp">
             <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Sound effects" android:textColor="#FFFFFF" android:textSize="20sp" android:textStyle="bold" />
                 <TextView android:id="@+id/txtFxSubtitle" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Custom" android:textColor="#999999" android:textSize="12sp" />
             </LinearLayout>
 
             <TextView android:id="@+id/btnResetFx" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Reset to flat" android:textColor="#CCCCCC" android:textSize="13sp" android:paddingHorizontal="12dp" />
-            <Switch android:id="@+id/switchMasterFx" android:layout_width="wrap_content" android:layout_height="wrap_content" android:checked="true" />
+            <TextView android:id="@+id/switchMasterFx" android:layout_width="wrap_content" android:layout_height="32dp" android:background="@drawable/bg_card_rounded" android:gravity="center" android:paddingHorizontal="14dp" android:text="ON" android:textColor="#FF7043" android:textStyle="bold" android:textSize="12sp" />
         </LinearLayout>
 
-        <!-- Preset Pills Row -->
+        <!-- Presets Row -->
         <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content" android:scrollbars="none" android:layout_marginBottom="14dp">
-            <LinearLayout android:id="@+id/fxPresetsContainer" android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" />
-        </HorizontalScrollView>
+            <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal">
+                <TextView android:id="@+id/presetFlat" android:layout_width="wrap_content" android:layout_height="34dp" android:background="@drawable/bg_card_rounded" android:gravity="center" android:paddingHorizontal="14dp" android:layout_marginEnd="8dp" android:text="Flat" android:textColor="#FFFFFF" android:textSize="12sp" />
+                <TextView android:id="@+id/presetBass" android:layout_width="wrap_content" android:layout_height="34dp" android:background="@drawable/bg_card_rounded" android:gravity="center" android:paddingHorizontal="14dp" android:layout_marginEnd="8dp" android:text="Bass boost" android:textColor="#FFFFFF" android:textSize="12sp" />
+                <TextView android:id="@+id/presetSlowed" android:layout_width="wrap_content" android:layout_height="34dp" android:background="@drawable/bg_card_rounded" android:gravity="center" android:paddingHorizontal="14dp" android:layout_marginEnd="8dp" android:text="Slowed + reverb" android:textColor="#FFFFFF" android:textSize="12sp" />
+                <TextView android:id="@+id/presetNightcore" android:layout_width="wrap_content" android:layout_height="34dp" android:background="@drawable/bg_card_rounded" android:gravity="center" android:paddingHorizontal="14dp" android:layout_marginEnd="8dp" android:text="Nightcore" android:textColor="#FFFFFF" android:textSize="12sp" />
+                <TextView android:id="@+id/presetLofi" android:layout_width="wrap_content" android:layout_height="34dp" android:background="@drawable/bg_card_rounded" android:gravity="center" android:paddingHorizontal="14dp" android:layout_marginEnd="8dp" android:text="Lo-fi" android:textColor="#FFFFFF" android:textSize="12sp" />
+                <TextView android:id="@+id/presetHall" android:layout_width="wrap_content" android:layout_height="34dp" android:background="@drawable/bg_card_rounded" android:gravity="center" android:paddingHorizontal="14dp" android:layout_marginEnd="8dp" android:text="Concert hall" android:textColor="#FFFFFF" android:textSize="12sp" />
+                <TextView android:id="@+id/preset8D" android:layout_width="wrap_content" android:layout_height="34dp" android:background="@drawable/bg_card_rounded" android:gravity="center" android:paddingHorizontal="14dp" android:text="8D" android:textColor="#FFFFFF" android:textSize="12sp" />
+            </LinearLayout>
+          </HorizontalScrollView>
 
-        <!-- 3 Tabs: 8D | Tune | Equalizer -->
-        <LinearLayout android:layout_width="match_parent" android:layout_height="40dp" android:orientation="horizontal" android:background="#262626" android:padding="3dp" android:layout_marginBottom="16dp">
-            <TextView android:id="@+id/tab8D" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="8D" android:textColor="#AAAAAA" android:textSize="13sp" android:textStyle="bold" />
-            <TextView android:id="@+id/tabTune" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="Tune" android:background="#3A3A3A" android:textColor="#FFFFFF" android:textSize="13sp" android:textStyle="bold" />
-            <TextView android:id="@+id/tabEq" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="Equalizer" android:textColor="#AAAAAA" android:textSize="13sp" android:textStyle="bold" />
-        </LinearLayout>
-
-        <!-- Dynamic Controls Container (Populated cleanly by Kotlin) -->
+        <!-- All Controls in Safe ScrollView -->
         <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:scrollbars="none">
-            <LinearLayout android:id="@+id/fxDynamicContainer" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" />
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+
+                <!-- 8D Surround Toggle -->
+                <LinearLayout android:layout_width="match_parent" android:layout_height="46dp" android:orientation="horizontal" android:background="@drawable/bg_card_rounded" android:gravity="center_vertical" android:paddingHorizontal="14dp" android:layout_marginBottom="14dp">
+                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="🎧  8D Surround Audio" android:textColor="#FFFFFF" android:textSize="14sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/btnToggle8D" android:layout_width="wrap_content" android:layout_height="30dp" android:gravity="center" android:paddingHorizontal="12dp" android:text="OFF" android:textColor="#888888" android:textStyle="bold" android:textSize="13sp" />
+                </LinearLayout>
+
+                <!-- Slowed / Sped Up Slider -->
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginBottom="4dp">
+                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Slowed / sped up" android:textColor="#FFFFFF" android:textSize="14sp" />
+                    <TextView android:id="@+id/valSlowed" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="1.00x" android:textColor="#FF7043" android:textSize="13sp" />
+                </LinearLayout>
+                <SeekBar android:id="@+id/sbSlowed" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="100" android:progress="50" android:progressTint="#FF7043" android:thumbTint="#FFFFFF" android:layout_marginBottom="14dp" />
+
+                <!-- Speed Slider -->
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginBottom="4dp">
+                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Speed (same pitch)" android:textColor="#FFFFFF" android:textSize="14sp" />
+                    <TextView android:id="@+id/valSpeed" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="1.00x" android:textColor="#FF7043" android:textSize="13sp" />
+                </LinearLayout>
+                <SeekBar android:id="@+id/sbSpeed" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="80" android:progress="40" android:progressTint="#FF7043" android:thumbTint="#FFFFFF" android:layout_marginBottom="14dp" />
+
+                <!-- Pitch Slider -->
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginBottom="4dp">
+                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Pitch" android:textColor="#FFFFFF" android:textSize="14sp" />
+                    <TextView android:id="@+id/valPitch" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="0 semitones" android:textColor="#FF7043" android:textSize="13sp" />
+                </LinearLayout>
+                <SeekBar android:id="@+id/sbPitch" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="80" android:progress="40" android:progressTint="#FF7043" android:thumbTint="#FFFFFF" android:layout_marginBottom="14dp" />
+
+                <!-- Reverb Slider -->
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginBottom="4dp">
+                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Reverb" android:textColor="#FFFFFF" android:textSize="14sp" />
+                    <TextView android:id="@+id/valReverb" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="0%" android:textColor="#FF7043" android:textSize="13sp" />
+                </LinearLayout>
+                <SeekBar android:id="@+id/sbReverb" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="100" android:progress="0" android:progressTint="#FF7043" android:thumbTint="#FFFFFF" android:layout_marginBottom="14dp" />
+
+                <!-- Bass Boost Slider -->
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginBottom="4dp">
+                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Bass boost" android:textColor="#FFFFFF" android:textSize="14sp" />
+                    <TextView android:id="@+id/valBass" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="+0 dB" android:textColor="#FF7043" android:textSize="13sp" />
+                </LinearLayout>
+                <SeekBar android:id="@+id/sbBass" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="100" android:progress="0" android:progressTint="#FF7043" android:thumbTint="#FFFFFF" android:layout_marginBottom="14dp" />
+
+                <!-- Drive Slider -->
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginBottom="4dp">
+                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Drive / Loudness" android:textColor="#FFFFFF" android:textSize="14sp" />
+                    <TextView android:id="@+id/valDrive" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="0%" android:textColor="#FF7043" android:textSize="13sp" />
+                </LinearLayout>
+                <SeekBar android:id="@+id/sbDrive" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="100" android:progress="0" android:progressTint="#FF7043" android:thumbTint="#FFFFFF" android:layout_marginBottom="14dp" />
+
+                <!-- 8D Turn Speed Slider -->
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginBottom="4dp">
+                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="8D Speed of turn" android:textColor="#FFFFFF" android:textSize="14sp" />
+                    <TextView android:id="@+id/val8DSpeed" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="10 s" android:textColor="#FF7043" android:textSize="13sp" />
+                </LinearLayout>
+                <SeekBar android:id="@+id/sb8DSpeed" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="18" android:progress="8" android:progressTint="#FF7043" android:thumbTint="#FFFFFF" />
+            </LinearLayout>
         </ScrollView>
     </LinearLayout>
 </RelativeLayout>
