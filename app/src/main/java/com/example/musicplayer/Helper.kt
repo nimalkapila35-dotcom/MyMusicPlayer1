@@ -28,16 +28,42 @@ fun getLocalAlbumArt(song: Song): Bitmap? {
 
 fun Activity.loadOnlineThumb(urlStr: String, imageView: ImageView) {
     if (urlStr.isEmpty()) return
-    if (onlineArtCache.containsKey(urlStr)) {
-        imageView.setImageBitmap(onlineArtCache[urlStr])
+
+    // Extract Video ID to load HD / MaxRes Cover Art instead of tiny thumbnail
+    val videoId = Regex("/vi/([a-zA-Z0-9_-]{11})/").find(urlStr)?.groupValues?.get(1)
+    val cacheKey = videoId ?: urlStr
+
+    if (onlineArtCache.containsKey(cacheKey)) {
+        imageView.setImageBitmap(onlineArtCache[cacheKey])
         return
     }
+
     thread {
-        try {
-            val bmp = BitmapFactory.decodeStream(URL(urlStr).openStream())
-            onlineArtCache[urlStr] = bmp
+        var bmp: Bitmap? = null
+        if (videoId != null) {
+            // 1. Try 1280x720 Full HD Cover first
+            try {
+                bmp = BitmapFactory.decodeStream(URL("https://i.ytimg.com/vi/$videoId/maxresdefault.jpg").openStream())
+            } catch (_: Exception) {}
+
+            // 2. Fallback to 480x360 HQ Cover if maxres not available
+            if (bmp == null) {
+                try {
+                    bmp = BitmapFactory.decodeStream(URL("https://i.ytimg.com/vi/$videoId/hqdefault.jpg").openStream())
+                } catch (_: Exception) {}
+            }
+        }
+
+        // 3. Fallback to original URL
+        if (bmp == null) {
+            try {
+                bmp = BitmapFactory.decodeStream(URL(urlStr).openStream())
+            } catch (_: Exception) {}
+        }
+
+        if (bmp != null) {
+            onlineArtCache[cacheKey] = bmp
             runOnUiThread { imageView.setImageBitmap(bmp) }
-        } catch (_: Exception) {
         }
     }
 }
