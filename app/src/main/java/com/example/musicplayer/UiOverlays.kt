@@ -1,7 +1,6 @@
 package com.example.musicplayer
 
 import android.app.Activity
-import android.content.Intent
 import android.graphics.Color
 import android.os.CountDownTimer
 import android.view.View
@@ -25,7 +24,6 @@ class UiOverlays(
         val btnOpenFx = activity.findViewById<TextView>(R.id.btnOpenFx)
         val btnCloseFx = activity.findViewById<LinearLayout>(R.id.btnCloseFx)
         val switchMaster = activity.findViewById<TextView>(R.id.switchMasterFx)
-        val btnToggle8D = activity.findViewById<TextView>(R.id.btnToggle8D)
         val btnReset = activity.findViewById<TextView>(R.id.btnResetFx)
         val txtSub = activity.findViewById<TextView>(R.id.txtFxSubtitle)
 
@@ -35,7 +33,6 @@ class UiOverlays(
         val sbReverb = activity.findViewById<SeekBar>(R.id.sbReverb)
         val sbBass = activity.findViewById<SeekBar>(R.id.sbBass)
         val sbDrive = activity.findViewById<SeekBar>(R.id.sbDrive)
-        val sb8DSpeed = activity.findViewById<SeekBar>(R.id.sb8DSpeed)
 
         val valSlowed = activity.findViewById<TextView>(R.id.valSlowed)
         val valSpeed = activity.findViewById<TextView>(R.id.valSpeed)
@@ -43,32 +40,27 @@ class UiOverlays(
         val valReverb = activity.findViewById<TextView>(R.id.valReverb)
         val valBass = activity.findViewById<TextView>(R.id.valBass)
         val valDrive = activity.findViewById<TextView>(R.id.valDrive)
-        val val8DSpeed = activity.findViewById<TextView>(R.id.val8DSpeed)
 
         fun syncUi() {
             switchMaster.text = if (fxManager.fxEnabled) "ON" else "OFF"
             switchMaster.setTextColor(Color.parseColor(if (fxManager.fxEnabled) "#FF7043" else "#888888"))
-            btnToggle8D.text = if (fxManager.is8DEnabled) "ON" else "OFF"
-            btnToggle8D.setTextColor(Color.parseColor(if (fxManager.is8DEnabled) "#FF7043" else "#888888"))
             sbSlowed.progress = ((fxManager.speed * 100).toInt() - 50).coerceIn(0, 100); valSlowed.text = String.format("%.2fx", fxManager.speed)
             sbSpeed.progress = ((fxManager.speed * 100).toInt() - 60).coerceIn(0, 80); valSpeed.text = String.format("%.2fx", fxManager.speed)
             sbPitch.progress = ((fxManager.pitch * 100).toInt() - 60).coerceIn(0, 80); valPitch.text = "${((fxManager.pitch * 100).toInt() - 100) / 5} semitones"
             sbReverb.progress = fxManager.reverbLevel.coerceIn(0, 100); valReverb.text = "${fxManager.reverbLevel}%"
             sbBass.progress = fxManager.bassLevel.coerceIn(0, 100); valBass.text = "+${fxManager.bassLevel / 8} dB"
             sbDrive.progress = fxManager.driveLevel.coerceIn(0, 100); valDrive.text = "${fxManager.driveLevel}%"
-            sb8DSpeed.progress = (fxManager.turnSpeedSec - 2).coerceIn(0, 18); val8DSpeed.text = "${fxManager.turnSpeedSec} s"
         }
 
         syncUi()
         btnOpenFx.setOnClickListener { syncUi(); fxSheet.visibility = View.VISIBLE }
         btnCloseFx.setOnClickListener { fxSheet.visibility = View.GONE }
         switchMaster.setOnClickListener { fxManager.fxEnabled = !fxManager.fxEnabled; syncUi(); onReapplyFx() }
-        btnToggle8D.setOnClickListener { fxManager.is8DEnabled = !fxManager.is8DEnabled; syncUi(); onReapplyFx() }
         btnReset.setOnClickListener { fxManager.resetToFlat(); txtSub.text = "Flat"; syncUi(); onReapplyFx() }
 
         mapOf(
             R.id.presetFlat to "Flat", R.id.presetBass to "Bass boost", R.id.presetSlowed to "Slowed + reverb",
-            R.id.presetNightcore to "Nightcore", R.id.presetLofi to "Lo-fi", R.id.presetHall to "Concert hall", R.id.preset8D to "8D"
+            R.id.presetNightcore to "Nightcore", R.id.presetLofi to "Lo-fi", R.id.presetHall to "Concert hall"
         ).forEach { (id, name) ->
             activity.findViewById<TextView>(id).setOnClickListener {
                 fxManager.applyPreset(name); txtSub.text = name; syncUi(); onReapplyFx()
@@ -88,7 +80,6 @@ class UiOverlays(
         bind(sbReverb) { p -> fxManager.reverbLevel = p; valReverb.text = "$p%" }
         bind(sbBass) { p -> fxManager.bassLevel = p; valBass.text = "+${p / 8} dB" }
         bind(sbDrive) { p -> fxManager.driveLevel = p; valDrive.text = "$p%" }
-        bind(sb8DSpeed) { p -> fxManager.turnSpeedSec = p + 2; val8DSpeed.text = "${p + 2} s" }
     }
 
     private fun initSettingsAndSleep() {
