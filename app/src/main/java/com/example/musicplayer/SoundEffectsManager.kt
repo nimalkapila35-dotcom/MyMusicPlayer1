@@ -1,7 +1,6 @@
 package com.example.musicplayer
 
 import android.content.Context
-import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.PlaybackParams
 import android.media.audiofx.BassBoost
@@ -16,7 +15,6 @@ import kotlin.math.sin
 
 class SoundEffectsManager(private val context: Context) {
     private val prefs = context.getSharedPreferences("MIHIX_FX", Context.MODE_PRIVATE)
-    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val handler = Handler(Looper.getMainLooper())
 
     var fxEnabled: Boolean
@@ -71,6 +69,7 @@ class SoundEffectsManager(private val context: Context) {
     private var activeMediaPlayer: MediaPlayer? = null
     private var activeWebView: WebView? = null
     private var isOnline = false
+    private var isDestroyed = false
 
     init {
         start8DLoop()
@@ -79,27 +78,29 @@ class SoundEffectsManager(private val context: Context) {
     private fun start8DLoop() {
         handler.postDelayed(object : Runnable {
             override fun run() {
-                if (fxEnabled && is8DEnabled) {
-                    val step = (2.0 * Math.PI) / (turnSpeedSec.coerceAtLeast(2) * 10.0)
-                    angle8D = (angle8D + step) % (2.0 * Math.PI)
-                    val pan = sin(angle8D).toFloat() // -1.0 to +1.0
-                    val left = ((1.0f - pan) / 2.0f).coerceIn(0.10f, 1.0f)
-                    val right = ((1.0f + pan) / 2.0f).coerceIn(0.10f, 1.0f)
+                if (isDestroyed) return
+                try {
+                    if (fxEnabled && is8DEnabled) {
+                        val step = (2.0 * Math.PI) / (turnSpeedSec.coerceAtLeast(2) * 8.0)
+                        angle8D = (angle8D + step) % (2.0 * Math.PI)
+                        val pan = sin(angle8D).toFloat()
+                        val left = ((1.0f - pan) / 2.0f).coerceIn(0.10f, 1.0f)
+                        val right = ((1.0f + pan) / 2.0f).coerceIn(0.10f, 1.0f)
 
-                    if (!isOnline) {
-                        try { activeMediaPlayer?.setVolume(left, right) } catch (_: Exception) {}
-                    } else {
-                        // Modulate YouTube player volume smoothly for 8D spatial wave feel
-                        val waveVol = (75 + (pan * 25)).toInt().coerceIn(45, 100)
-                        activeWebView?.evaluateJavascript(
-                            "var p=document.getElementById('movie_player');if(p&&p.setVolume)p.setVolume($waveVol);",
-                            null
-                        )
+                        if (!isOnline) {
+                            activeMediaPlayer?.setVolume(left, right)
+                        } else {
+                            val waveVol = (75 + (pan * 25)).toInt().coerceIn(45, 100)
+                            activeWebView?.evaluateJavascript(
+                                "try{var p=document.getElementById('movie_player');if(p&&p.setVolume)p.setVolume($waveVol);}catch(e){}",
+                                null
+                            )
+                        }
                     }
-                }
-                handler.postDelayed(this, 100)
+                } catch (_: Throwable) {}
+                handler.postDelayed(this, 125)
             }
-        }, 100)
+        }, 125)
     }
 
     fun applyPreset(name: String) {
@@ -120,17 +121,25 @@ class SoundEffectsManager(private val context: Context) {
         eqBands = intArrayOf(0, 0, 0, 0, 0)
     }
 
-    private fun applyHardwareAudioEffects(sessionId: Int, mp: MediaPlayer?) {
-        try {
-            bassBoost?.release(); presetReverb?.release(); equalizer?.release(); loudness?.release()
+    private fun releaseHardwareEffects() {
+        try { bassBoost?.release() } catch (_: Throwable) {}
+        try { presetReverb?.release() } catch (_: Throwable) {}
+        try { equalizer?.release() } catch (_: Throwable) {}
+        try { loudness?.release() } catch (_: Throwable) {}
+        bassBoost = null; presetReverb = null; equalizer = null; loudness = null
+    }
 
-            // 1. Real Hardware Bass Boost (0 to 1000 strength)
+    private fun applyOfflineHardwareEffects(sessionId: Int, mp: MediaPlayer) {
+        if (sessionId <= 0) return
+        releaseHardwareEffects()
+        try {
             bassBoost = BassBoost(0, sessionId).apply {
                 setStrength(if (fxEnabled) (bassLevel * 10).coerceIn(0, 1000).toShort() else 0)
                 enabled = fxEnabled && bassLevel > 0
             }
+        } catch (_: Throwable) {}
 
-            // 2. Real Hardware Reverb (Attached properly to MediaPlayer Aux Send!)
+        try {
             presetReverb = PresetReverb(0, sessionId).apply {
                 preset = when {
                     !fxEnabled || reverbLevel == 0 -> PresetReverb.PRESET_NONE
@@ -141,14 +150,15 @@ class SoundEffectsManager(private val context: Context) {
                 }
                 enabled = fxEnabled && reverbLevel > 0
             }
-            if (mp != null && fxEnabled && reverbLevel > 0) {
+            if (fxEnabled && reverbLevel > 0) {
                 mp.attachAuxEffect(presetReverb!!.id)
                 mp.setAuxEffectSendLevel((reverbLevel / 100.0f).coerceIn(0.2f, 1.0f))
             } else {
-                mp?.setAuxEffectSendLevel(0f)
+                mp.setAuxEffectSendLevel(0f)
             }
+        } catch (_: Throwable) {}
 
-            // 3. Real 5-Band Hardware Equalizer
+        try {
             equalizer = Equalizer(0, sessionId).apply {
                 val bands = eqBands
                 val count = numberOfBands.toInt().coerceAtMost(bands.size)
@@ -160,8 +170,9 @@ class SoundEffectsManager(private val context: Context) {
                 }
                 enabled = fxEnabled
             }
+        } catch (_: Throwable) {}
 
-            // 4. Drive / Loudness Enhancer
+        try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
                 loudness = LoudnessEnhancer(sessionId).apply {
                     val gainMb = (driveLevel * 8) + (bassLevel * 3)
@@ -169,7 +180,7 @@ class SoundEffectsManager(private val context: Context) {
                     enabled = fxEnabled && gainMb > 0
                 }
             }
-        } catch (_: Exception) {}
+        } catch (_: Throwable) {}
     }
 
     fun applyToOffline(mp: MediaPlayer) {
@@ -182,23 +193,22 @@ class SoundEffectsManager(private val context: Context) {
                 params.pitch = if (fxEnabled) pitch.coerceIn(0.5f, 1.6f) else 1.0f
                 mp.playbackParams = params
             }
-        } catch (_: Exception) {}
-        applyHardwareAudioEffects(mp.audioSessionId, mp)
+        } catch (_: Throwable) {}
+        try {
+            applyOfflineHardwareEffects(mp.audioSessionId, mp)
+        } catch (_: Throwable) {}
     }
 
     fun applyToOnline(webView: WebView?) {
         activeWebView = webView
         isOnline = true
+        releaseHardwareEffects()
 
-        // Apply Hardware Bass, EQ & Drive to Global Output Mix (Session 0) so YouTube audio gets boosted too!
-        applyHardwareAudioEffects(0, null)
-
-        // Apply Slowed / Nightcore Speed & Pitch directly to YouTube Video Element
         val effSpeed = if (fxEnabled) speed.coerceIn(0.5f, 1.6f) else 1.0f
         val preservePitch = if (fxEnabled && (pitch != 1.0f || speed != 1.0f)) "false" else "true"
 
         val js = """
-            (function(){
+            try {
                 var v = document.querySelector('video');
                 if(v) {
                     v.preservesPitch = $preservePitch;
@@ -208,15 +218,18 @@ class SoundEffectsManager(private val context: Context) {
                 }
                 var p = document.getElementById('movie_player');
                 if(p && p.setPlaybackRate) {
-                    try { p.setPlaybackRate($effSpeed); } catch(e) {}
+                    p.setPlaybackRate($effSpeed);
                 }
-            })();
+            } catch(e) {}
         """.trimIndent()
-        webView?.evaluateJavascript(js, null)
+        try {
+            webView?.evaluateJavascript(js, null)
+        } catch (_: Throwable) {}
     }
 
     fun release() {
+        isDestroyed = true
         handler.removeCallbacksAndMessages(null)
-        bassBoost?.release(); presetReverb?.release(); equalizer?.release(); loudness?.release()
+        releaseHardwareEffects()
     }
 }
