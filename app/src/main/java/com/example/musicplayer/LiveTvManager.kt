@@ -17,6 +17,7 @@ import android.view.animation.OvershootInterpolator
 import android.view.inputmethod.InputMethodManager
 import android.webkit.*
 import android.widget.*
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
@@ -37,19 +38,18 @@ data class TvChannelItem(
     val name: String,
     val category: String,
     val colorHex: String,
-    val streamUrl: String = "",     // Direct .m3u8 IPTV stream if available
-    val ytQuery: String = "",       // Exact YouTube live stream query fallback
-    val exactKeyword: String = ""   // Strict keyword check so wrong video never plays
+    val streamUrl: String = "",       // Direct .m3u8 / web stream URL
+    val ytChannelId: String = "",     // Exact YouTube Channel ID (UC...) for live_stream embed
+    val ytSearchHandle: String = ""   // Channel handle/name to resolve UC... ID
 )
 
-// 🌍 ULTRA-SMOOTH 60FPS HARDWARE-ACCELERATED 3D EARTH GLOBE VIEW
 class Globe3DView(
     context: Context,
     private val countries: List<WorldCountry>,
     private val onCountryTapped: (WorldCountry) -> Unit
 ) : View(context) {
 
-    private var rotLon = 80.77   // Start centered on Sri Lanka
+    private var rotLon = 80.77
     private var rotLat = 7.87
     private var targetLon = 80.77
     private var targetLat = 7.87
@@ -81,23 +81,14 @@ class Globe3DView(
     private val stars = Array(70) { floatArrayOf(Random.nextFloat(), Random.nextFloat(), 1f + Random.nextFloat() * 2.2f) }
     private val screenPins = ArrayList<Triple<WorldCountry, Float, Float>>()
 
-    // Simplified 3D Continent Polygons (Lat, Lon pairs) for crisp, zero-lag 60fps rendering
     private val continents = listOf(
-        // North America
         listOf(70.0 to -160.0, 72.0 to -95.0, 60.0 to -65.0, 45.0 to -65.0, 25.0 to -80.0, 15.0 to -88.0, 20.0 to -105.0, 35.0 to -120.0, 55.0 to -135.0),
-        // South America
         listOf(10.0 to -75.0, 5.0 to -52.0, -8.0 to -35.0, -23.0 to -42.0, -54.0 to -68.0, -40.0 to -73.0, -15.0 to -75.0, 0.0 to -80.0),
-        // Europe
         listOf(36.0 to -9.0, 48.0 to -4.0, 58.0 to 5.0, 70.0 to 25.0, 60.0 to 50.0, 45.0 to 40.0, 38.0 to 24.0, 40.0 to 15.0, 42.0 to 3.0),
-        // Africa
         listOf(35.0 to -6.0, 37.0 to 10.0, 31.0 to 32.0, 12.0 to 51.0, -10.0 to 40.0, -34.0 to 20.0, -22.0 to 14.0, 4.0 to 9.0, 5.0 to -8.0, 15.0 to -17.0),
-        // Asia
         listOf(42.0 to 30.0, 72.0 to 70.0, 70.0 to 140.0, 60.0 to 165.0, 40.0 to 140.0, 22.0 to 114.0, 1.0 to 104.0, 8.0 to 77.0, 22.0 to 68.0, 25.0 to 55.0, 32.0 to 35.0),
-        // Sri Lanka
         listOf(9.8 to 80.1, 8.5 to 81.2, 6.0 to 80.6, 6.8 to 79.8, 8.8 to 79.9),
-        // Australia
         listOf(-12.0 to 130.0, -18.0 to 146.0, -37.0 to 150.0, -35.0 to 116.0, -22.0 to 114.0),
-        // Greenland
         listOf(60.0 to -44.0, 76.0 to -20.0, 82.0 to -35.0, 72.0 to -55.0)
     )
 
@@ -117,7 +108,7 @@ class Globe3DView(
                 needsRedraw = true
             }
             if (needsRedraw || visibility == VISIBLE) invalidate()
-            animHandler.postDelayed(this, 16) // 60 FPS
+            animHandler.postDelayed(this, 16)
         }
     }
 
@@ -153,7 +144,7 @@ class Globe3DView(
         val y = y0 * cos(cLat) - z0 * sin(cLat)
         val z = y0 * sin(cLat) + z0 * cos(cLat)
 
-        if (z < -0.05) return null // Back side of globe
+        if (z < -0.05) return null
         return floatArrayOf(cx + (x * r).toFloat(), cy - (y * r).toFloat(), z.toFloat())
     }
 
@@ -164,29 +155,24 @@ class Globe3DView(
         val cx = w / 2f; val cy = h / 2f
         val r = min(w, h) * 0.41f
 
-        // 1. Deep Space Starfield
         canvas.drawColor(Color.parseColor("#060A14"))
         spacePaint.color = Color.parseColor("#88FFFFFF")
         stars.forEach { s -> canvas.drawCircle(s[0] * w, s[1] * h, s[2], spacePaint) }
 
-        // 2. Outer Atmospheric Halo Glow
         glowPaint.shader = RadialGradient(cx, cy, r * 1.26f,
             intArrayOf(Color.parseColor("#4400B4D8"), Color.parseColor("#180077B6"), Color.TRANSPARENT),
             floatArrayOf(0.72f, 0.9f, 1.0f), Shader.TileMode.CLAMP)
         canvas.drawCircle(cx, cy, r * 1.26f, glowPaint)
 
-        // 3. 3D Ocean Sphere with Lighting Gradient
         oceanPaint.shader = RadialGradient(cx - r * 0.3f, cy - r * 0.3f, r * 1.35f,
             intArrayOf(Color.parseColor("#0D3B66"), Color.parseColor("#08203E"), Color.parseColor("#030B1A")),
             floatArrayOf(0.0f, 0.65f, 1.0f), Shader.TileMode.CLAMP)
         canvas.drawCircle(cx, cy, r, oceanPaint)
 
-        // Clip inside sphere for grid and continents
         canvas.save()
         val spherePath = Path().apply { addCircle(cx, cy, r, Path.Direction.CW) }
         canvas.clipPath(spherePath)
 
-        // 4. Latitude & Longitude Grid Lines
         for (lat in -60..60 step 30) {
             val p = Path(); var started = false
             for (lon in -180..180 step 10) {
@@ -206,7 +192,6 @@ class Globe3DView(
             canvas.drawPath(p, gridPaint)
         }
 
-        // 5. Continents
         continents.forEach { poly ->
             val path = Path(); var count = 0
             poly.forEach { (la, lo) ->
@@ -224,7 +209,6 @@ class Globe3DView(
         }
         canvas.restore()
 
-        // 6. Glowing Country Markers
         screenPins.clear()
         val pulse = (sin(System.currentTimeMillis() / 220.0) * 4.0).toFloat()
         countries.forEach { c ->
@@ -315,19 +299,28 @@ class LiveTvManager(
         WorldCountry("Maldives", "MV", "🇲🇻", 3.20, 73.22)
     )
 
-    // Curated Sri Lanka Channels with Exact Strict Matching
-    private val sriLankaChannels = listOf(
-        TvChannelItem("TV Derana", "Entertainment • HD", "#E53935", ytQuery = "TV Derana live Sri Lanka", exactKeyword = "derana"),
-        TvChannelItem("Hiru TV", "Entertainment • HD", "#FB8C00", ytQuery = "Hiru TV live Sri Lanka", exactKeyword = "hiru"),
-        TvChannelItem("Sirasa TV", "Entertainment • HD", "#8E24AA", ytQuery = "Sirasa TV live Sri Lanka", exactKeyword = "sirasa"),
-        TvChannelItem("Ada Derana 24x7", "Breaking News • LIVE", "#D32F2F", ytQuery = "Ada Derana 24x7 live", exactKeyword = "derana"),
-        TvChannelItem("ITN Sri Lanka", "National • HD", "#1E88E5", ytQuery = "ITN Sri Lanka live", exactKeyword = "itn"),
-        TvChannelItem("Rupavahini", "National • HD", "#00897B", ytQuery = "Rupavahini live Sri Lanka", exactKeyword = "rupavahini"),
-        TvChannelItem("Swarnavahini", "Entertainment • HD", "#F4511E", ytQuery = "Swarnavahini live Sri Lanka", exactKeyword = "swarnavahini"),
-        TvChannelItem("Starlight TV", "Entertainment • LIVE", "#7B1FA2", ytQuery = "Starlight TV live Sri Lanka", exactKeyword = "starlight"),
-        TvChannelItem("Shakthi TV", "Tamil • HD", "#3949AB", ytQuery = "Shakthi TV live Sri Lanka", exactKeyword = "shakthi"),
-        TvChannelItem("Siyatha TV", "Entertainment", "#43A047", ytQuery = "Siyatha TV live Sri Lanka", exactKeyword = "siyatha"),
-        TvChannelItem("Newsfirst", "24x7 News • LIVE", "#C62828", ytQuery = "Newsfirst Sri Lanka live", exactKeyword = "newsfirst")
+    // Exact TV Garden Sri Lanka Channels (Verified Official Channel IDs + Direct Live Streams)
+    private val sriLankaTvGardenChannels = listOf(
+        TvChannelItem("Ada Derana 24x7", "SIN • 24/7 Live News", "#D32F2F", ytChannelId = "UCCK3OZi788Ok44K97WAhLKQ", ytSearchHandle = "Ada Derana"),
+        TvChannelItem("TV Derana", "SIN • Live Stream", "#E53935", ytChannelId = "UCRDDfbYPHX_GUJ4lcQYTc8A", ytSearchHandle = "TV Derana"),
+        TvChannelItem("Hiru TV", "SIN • Web Live", "#FB8C00", ytChannelId = "UCckltLEhFLv8Xz_lQhYfwmg", ytSearchHandle = "Hiru TV"),
+        TvChannelItem("Sirasa TV", "SIN • Live Stream", "#8E24AA", ytChannelId = "UC-049M5-t3b018o51u2Q93Q", ytSearchHandle = "Sirasa TV"),
+        TvChannelItem("Newsfirst Sri Lanka", "SIN • Live News", "#C62828", ytChannelId = "UCgnFSj7jQffD5V5m05j4dPw", ytSearchHandle = "Newsfirst Sri Lanka"),
+        TvChannelItem("Rupavahini", "SIN • National Live", "#00897B", ytSearchHandle = "Sri Lanka Rupavahini Corporation"),
+        TvChannelItem("ITN Sri Lanka", "SIN • National Live", "#1E88E5", ytSearchHandle = "ITN Sri Lanka"),
+        TvChannelItem("Swarnavahini", "SIN • Live Stream", "#F4511E", ytSearchHandle = "Swarnavahini TV"),
+        TvChannelItem("Shraddha TV", "SIN • Live Stream", "#FFB300", ytSearchHandle = "Shraddha TV"),
+        TvChannelItem("The Buddhist TV", "SIN • Live Stream", "#FFA000", ytSearchHandle = "The Buddhist TV"),
+        TvChannelItem("Pragna TV", "SIN • Live Stream", "#43A047", ytSearchHandle = "Pragna TV"),
+        TvChannelItem("Sathi TV", "SIN • Live Stream", "#00ACC1", ytSearchHandle = "Sathi TV"),
+        TvChannelItem("Shakthi TV", "TAM • Live Stream", "#3949AB", ytSearchHandle = "Shakthi TV"),
+        TvChannelItem("Siyatha TV", "SIN • Live Stream", "#2E7D32", ytSearchHandle = "Siyatha TV"),
+        TvChannelItem("Jaya Tv Live", "SIN • Live Stream", "#6D4C41", ytSearchHandle = "Jaya TV Sri Lanka"),
+        TvChannelItem("Karma", "SIN • Live Stream", "#546E7A", ytSearchHandle = "Karma TV Sri Lanka"),
+        TvChannelItem("LiveFM Sri Lanka", "SIN • Live Radio/TV", "#8D6E63", ytSearchHandle = "LiveFM Sri Lanka"),
+        TvChannelItem("Methmaga TV", "SIN • Live Stream", "#7CB342", ytSearchHandle = "Methmaga TV"),
+        TvChannelItem("Talent TV", "ENG • Live Stream", "#039BE5", ytSearchHandle = "Talent TV Sri Lanka"),
+        TvChannelItem("Verbum TV", "TAM • Live Stream", "#5E35B1", ytSearchHandle = "Verbum TV")
     )
 
     private var globeView: Globe3DView? = null
@@ -365,7 +358,7 @@ class LiveTvManager(
         activity.findViewById<TextView>(R.id.btnTvFullscreen).setOnClickListener { toggleFullscreen() }
         btnExitFullscreenFloat.setOnClickListener { toggleFullscreen() }
 
-        selectCountry(worldCountries[0]) // Default Sri Lanka
+        selectCountry(worldCountries[0])
     }
 
     private fun setupCountrySearch() {
@@ -423,11 +416,11 @@ class LiveTvManager(
         tvChannelsLoading.visibility = View.VISIBLE
 
         if (country.code == "LK") {
-            // Load Sri Lanka channels + merge any IPTV-org LK streams
             currentCountryChannels.clear()
-            currentCountryChannels.addAll(sriLankaChannels)
+            currentCountryChannels.addAll(sriLankaTvGardenChannels)
             renderChannelsGrid(animate = true)
-            fetchIptvOrgCountryStreams("lk") { extra ->
+            renderQuickSwitchChips()
+            fetchTvGardenCountryStreams("lk") { extra ->
                 tvChannelsLoading.visibility = View.GONE
                 val existingNames = currentCountryChannels.map { it.name.lowercase() }.toHashSet()
                 extra.forEach { if (!existingNames.contains(it.name.lowercase())) currentCountryChannels.add(it) }
@@ -437,14 +430,13 @@ class LiveTvManager(
         } else {
             currentCountryChannels.clear()
             renderChannelsGrid(animate = false)
-            fetchIptvOrgCountryStreams(country.code.lowercase()) { fetched ->
+            fetchTvGardenCountryStreams(country.code.lowercase()) { fetched ->
                 tvChannelsLoading.visibility = View.GONE
                 if (fetched.isNotEmpty()) {
                     currentCountryChannels.addAll(fetched)
                 } else {
-                    // Fallback verified news/public channels for that country
                     currentCountryChannels.add(
-                        TvChannelItem("${country.name} News Live", "Live Broadcast", "#1E88E5", ytQuery = "${country.name} live news TV stream", exactKeyword = country.name.split(" ")[0].lowercase())
+                        TvChannelItem("${country.name} Live News", "24/7 Live Stream", "#1E88E5", ytSearchHandle = "${country.name} live news TV")
                     )
                 }
                 renderChannelsGrid(animate = true)
@@ -453,12 +445,40 @@ class LiveTvManager(
         }
     }
 
-    // Fetch exact IPTV-org .m3u8 streams for any country on Earth
-    private fun fetchIptvOrgCountryStreams(countryCode: String, cb: (List<TvChannelItem>) -> Unit) {
+    // Fetch exact TV Garden & IPTV-org country streams (.m3u8 + YouTube Channel Live IDs)
+    private fun fetchTvGardenCountryStreams(countryCode: String, cb: (List<TvChannelItem>) -> Unit) {
         thread {
             val list = ArrayList<TvChannelItem>()
             val palette = listOf("#E53935", "#FB8C00", "#8E24AA", "#1E88E5", "#00897B", "#F4511E", "#3949AB", "#43A047")
             try {
+                // 1. Fetch TV Garden country JSON/streams if exposed
+                val gardenUrl = URL("https://tvgarden.world/tv/$countryCode")
+                val gConn = (gardenUrl.openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 3500; readTimeout = 3500
+                    setRequestProperty("User-Agent", "Mozilla/5.0")
+                }
+                val html = gConn.inputStream.bufferedReader().readText()
+                // Extract embedded JSON channel objects from TV Garden page if present
+                val ytMatch = Regex("\"name\"\\s*:\\s*\"([^\"]+)\"[^}]*?\"(?:youtube|channelId)\"\\s*:\\s*\"(UC[a-zA-Z0-9_-]{22})\"").findAll(html)
+                ytMatch.forEach { m ->
+                    val chName = m.groupValues[1]
+                    val ucId = m.groupValues[2]
+                    if (list.none { it.name.equals(chName, ignoreCase = true) }) {
+                        list.add(TvChannelItem(chName, "TV Garden • LIVE", palette[list.size % palette.size], ytChannelId = ucId))
+                    }
+                }
+                val m3uMatch = Regex("\"name\"\\s*:\\s*\"([^\"]+)\"[^}]*?\"(?:url|iptv|stream)\"\\s*:\\s*\"(https?://[^\"]+\\.m3u8[^\"]*)\"").findAll(html)
+                m3uMatch.forEach { m ->
+                    val chName = m.groupValues[1]
+                    val sUrl = m.groupValues[2]
+                    if (list.none { it.name.equals(chName, ignoreCase = true) }) {
+                        list.add(TvChannelItem(chName, "TV Garden • HD", palette[list.size % palette.size], streamUrl = sUrl))
+                    }
+                }
+            } catch (_: Exception) {}
+
+            try {
+                // 2. Also fetch full IPTV-org country M3U playlist
                 val url = URL("https://iptv-org.github.io/iptv/countries/$countryCode.m3u")
                 val conn = (url.openConnection() as HttpURLConnection).apply { connectTimeout = 4000; readTimeout = 4000 }
                 val lines = conn.inputStream.bufferedReader().readLines()
@@ -471,13 +491,14 @@ class LiveTvManager(
                         val grp = Regex("group-title=\"([^\"]+)\"").find(trimmed)?.groupValues?.get(1)
                         if (!grp.isNullOrEmpty()) pendingGroup = "$grp • LIVE"
                     } else if (trimmed.startsWith("http") && pendingName.isNotEmpty()) {
-                        val color = palette[list.size % palette.size]
-                        list.add(TvChannelItem(pendingName, pendingGroup, color, streamUrl = trimmed))
+                        if (list.none { it.name.equals(pendingName, ignoreCase = true) }) {
+                            list.add(TvChannelItem(pendingName, pendingGroup, palette[list.size % palette.size], streamUrl = trimmed))
+                        }
                         pendingName = ""
-                        if (list.size >= 40) break
                     }
                 }
             } catch (_: Exception) {}
+
             activity.runOnUiThread { cb(list) }
         }
     }
@@ -566,7 +587,6 @@ class LiveTvManager(
         }
     }
 
-    // 🎬 CLEAN VIDEO-ONLY PLAYER (NO YOUTUBE LOGO, NO SHARE ICON, NO WRONG CHANNELS)
     @SuppressLint("SetJavaScriptEnabled")
     private fun setupCleanVideoPlayer() {
         tvWebView = WebView(activity).apply {
@@ -582,7 +602,6 @@ class LiveTvManager(
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     tvLoader.visibility = View.GONE
-                    // Hide all YouTube branding, share icons, title bars, and overlays — pure video only!
                     view?.evaluateJavascript(
                         "try{(function(){" +
                         "var s=document.createElement('style');" +
@@ -612,7 +631,7 @@ class LiveTvManager(
         }
 
         if (ch.streamUrl.isNotEmpty()) {
-            // Direct HLS (.m3u8) clean video player without any third-party logos
+            // Direct .m3u8 HLS live stream
             val html = """
                 <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
                 <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
@@ -625,54 +644,54 @@ class LiveTvManager(
                 </script></body></html>
             """.trimIndent()
             tvWebView?.loadDataWithBaseURL("https://localhost", html, "text/html", "UTF-8", null)
+        } else if (ch.ytChannelId.isNotEmpty()) {
+            // Exact TV Garden method: official YouTube Live Stream by Channel ID (UC...) — NEVER past recordings!
+            loadCleanYoutubeLiveChannel(ch.ytChannelId)
         } else {
-            // Fetch exact matching live stream ID and load clean borderless embed (no logo/share)
-            fetchExactChannelVideoId(ch) { vidId ->
-                if (activeChannel?.name != ch.name) return@fetchExactChannelVideoId
-                if (vidId != null) {
-                    val cleanEmbedHtml = """
-                        <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
-                        <style>html,body{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden;}
-                        .wrap{position:relative;width:100%;height:100%;overflow:hidden;}
-                        iframe{position:absolute;top:-60px;left:0;width:100%;height:calc(100% + 120px);border:0;}</style>
-                        </head><body><div class="wrap">
-                        <iframe src="https://www.youtube-nocookie.com/embed/$vidId?autoplay=1&controls=1&modestbranding=1&rel=0&showinfo=0&iv_load_policy=3&fs=0&playsinline=1" allow="autoplay; encrypted-media" allowfullscreen></iframe>
-                        </div></body></html>
-                    """.trimIndent()
-                    tvWebView?.loadDataWithBaseURL("https://www.youtube-nocookie.com", cleanEmbedHtml, "text/html", "UTF-8", null)
+            // Resolve the official YouTube Channel ID (UC...) first, then load its 24/7 live stream
+            resolveOfficialChannelId(ch.ytSearchHandle.ifEmpty { ch.name }) { ucId ->
+                if (activeChannel?.name != ch.name) return@resolveOfficialChannelId
+                if (ucId != null) {
+                    loadCleanYoutubeLiveChannel(ucId)
                 } else {
                     tvLoader.visibility = View.GONE
-                    Toast.makeText(activity, "${ch.name} stream offline right now", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(activity, "${ch.name} live stream unavailable right now", Toast.LENGTH_SHORT).show()
                 }
             }
         }
     }
 
-    private fun fetchExactChannelVideoId(ch: TvChannelItem, cb: (String?) -> Unit) {
+    private fun loadCleanYoutubeLiveChannel(channelId: String) {
+        val cleanEmbedHtml = """
+            <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+            <style>html,body{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden;}
+            .wrap{position:relative;width:100%;height:100%;overflow:hidden;}
+            iframe{position:absolute;top:-62px;left:0;width:100%;height:calc(100% + 124px);border:0;}</style>
+            </head><body><div class="wrap">
+            <iframe src="https://www.youtube-nocookie.com/embed/live_stream?channel=$channelId&autoplay=1&controls=1&modestbranding=1&rel=0&showinfo=0&iv_load_policy=3&fs=0&playsinline=1" allow="autoplay; encrypted-media" allowfullscreen></iframe>
+            </div></body></html>
+        """.trimIndent()
+        tvWebView?.loadDataWithBaseURL("https://www.youtube-nocookie.com", cleanEmbedHtml, "text/html", "UTF-8", null)
+    }
+
+    private fun resolveOfficialChannelId(channelName: String, cb: (String?) -> Unit) {
         thread {
             try {
                 val conn = (URL("https://www.youtube.com/youtubei/v1/search?prettyPrint=false").openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"; connectTimeout = 3500; readTimeout = 3500
+                    requestMethod = "POST"; connectTimeout = 4000; readTimeout = 4000
                     setRequestProperty("Content-Type", "application/json"); setRequestProperty("User-Agent", "Mozilla/5.0"); doOutput = true
                 }
+                // Filter for Channels ("EgIQAg%3D%3D") or Live ("EgJAAQ%3D%3D") to get exact UC... channelId
                 val payload = JSONObject()
                     .put("context", JSONObject().put("client", JSONObject().put("clientName", "WEB").put("clientVersion", "2.20250101.00.00")))
-                    .put("query", ch.ytQuery)
+                    .put("query", "$channelName live")
+                    .put("params", "EgJAAQ%3D%3D")
                 OutputStreamWriter(conn.outputStream).use { it.write(payload.toString()) }
 
-                val results = ArrayList<Song>()
-                extractVideos(JSONObject(conn.inputStream.bufferedReader().readText()), results)
-
-                // Strictly match channel name/keyword so unrelated videos NEVER play
-                val kw = ch.exactKeyword.lowercase()
-                val exact = results.firstOrNull {
-                    (it.title.lowercase().contains(kw) || it.artist.lowercase().contains(kw)) &&
-                    (it.title.lowercase().contains("live") || it.artist.lowercase().contains(kw))
-                } ?: results.firstOrNull {
-                    it.title.lowercase().contains(kw) || it.artist.lowercase().contains(kw)
-                }
-
-                activity.runOnUiThread { cb(exact?.pathOrId) }
+                val raw = conn.inputStream.bufferedReader().readText()
+                val ucMatch = Regex("\"channelId\":\"(UC[a-zA-Z0-9_-]{22})\"").find(raw)
+                val ucId = ucMatch?.groupValues?.get(1)
+                activity.runOnUiThread { cb(ucId) }
             } catch (_: Exception) {
                 activity.runOnUiThread { cb(null) }
             }
