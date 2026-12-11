@@ -4,22 +4,21 @@
     android:layout_height="match_parent"
     android:background="#0D0D0D">
 
-    <!-- MAIN HOME / SEARCH SCREEN -->
+    <!-- Top Header & Search Bar -->
     <LinearLayout
+        android:id="@+id/topHeader"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
+        android:layout_height="wrap_content"
         android:orientation="vertical"
         android:paddingHorizontal="18dp"
-        android:paddingTop="18dp"
-        android:paddingBottom="140dp">
+        android:paddingTop="16dp">
 
-        <!-- Header with Magnifying Glass Search Icon & HQ Toggle -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
             android:gravity="center_vertical"
-            android:layout_marginBottom="12dp">
+            android:layout_marginBottom="10dp">
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -32,36 +31,23 @@
                     android:layout_height="wrap_content"
                     android:text="🎵 MIHIX"
                     android:textColor="#FF7043"
-                    android:textSize="15sp"
+                    android:textSize="13sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/txtGreeting"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Explore Music"
+                    android:text="Good morning"
                     android:textColor="#FFFFFF"
-                    android:textSize="26sp"
-                    android:textStyle="bold"
-                    android:layout_marginTop="2dp" />
+                    android:textSize="24sp"
+                    android:textStyle="bold" />
             </LinearLayout>
 
-            <!-- Magnifying Glass Search Icon Button -->
-            <TextView
-                android:id="@+id/btnOpenSearch"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:background="@drawable/bg_card_rounded"
-                android:gravity="center"
-                android:text="🔍"
-                android:textSize="17sp"
-                android:layout_marginEnd="8dp" />
-
-            <!-- HQ Audio Toggle -->
             <LinearLayout
                 android:id="@+id/btnHqToggle"
                 android:layout_width="wrap_content"
-                android:layout_height="40dp"
+                android:layout_height="36dp"
                 android:orientation="horizontal"
                 android:background="@drawable/bg_card_rounded"
                 android:gravity="center_vertical"
@@ -73,7 +59,7 @@
                     android:layout_height="wrap_content"
                     android:text="● "
                     android:textColor="#FF7043"
-                    android:textSize="12sp" />
+                    android:textSize="11sp" />
 
                 <TextView
                     android:id="@+id/txtHqLabel"
@@ -81,16 +67,16 @@
                     android:layout_height="wrap_content"
                     android:text="HQ ON"
                     android:textColor="#FF7043"
-                    android:textSize="12sp"
+                    android:textSize="11sp"
                     android:textStyle="bold" />
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Hidden Expandable Search Bar -->
+        <!-- Expandable Search Bar -->
         <LinearLayout
             android:id="@+id/searchBarContainer"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="46dp"
             android:orientation="horizontal"
             android:background="@drawable/bg_card_rounded"
             android:gravity="center_vertical"
@@ -104,7 +90,7 @@
                 android:layout_height="match_parent"
                 android:layout_weight="1"
                 android:background="@android:color/transparent"
-                android:hint="Type song name..."
+                android:hint="Search songs, artists..."
                 android:textColor="#FFFFFF"
                 android:textColorHint="#888888"
                 android:textSize="14sp"
@@ -127,57 +113,137 @@
                 android:layout_height="wrap_content"
                 android:text="✕"
                 android:textColor="#AAAAAA"
-                android:textSize="16sp"
-                android:paddingStart="6dp" />
+                android:textSize="16sp" />
         </LinearLayout>
 
-        <!-- Live Search Suggestions List -->
         <ListView
             android:id="@+id/suggestionListView"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:maxHeight="210dp"
+            android:maxHeight="190dp"
             android:background="#1A1A1A"
             android:divider="#2A2A2A"
             android:dividerHeight="1dp"
-            android:layout_marginBottom="10dp"
             android:visibility="gone" />
+    </LinearLayout>
 
-        <!-- Section Title & Mode Switch -->
+    <!-- HOME FEED (Recently Played + Song Mixes + Trending) -->
+    <ScrollView
+        android:id="@+id/homeScrollView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_below="@id/topHeader"
+        android:paddingBottom="145dp"
+        android:clipToPadding="false"
+        android:scrollbars="none">
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:layout_marginBottom="8dp">
+            android:orientation="vertical"
+            android:paddingHorizontal="18dp">
 
-            <TextView
-                android:id="@+id/txtSectionTitle"
-                android:layout_width="0dp"
+            <!-- Recently Played Section -->
+            <LinearLayout
+                android:id="@+id/recentSection"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Your Offline Library"
-                android:textColor="#FFFFFF"
-                android:textSize="18sp"
-                android:textStyle="bold" />
+                android:orientation="vertical"
+                android:layout_marginTop="6dp"
+                android:layout_marginBottom="18dp"
+                android:visibility="gone">
 
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Recently played  ›"
+                    android:textColor="#FFFFFF"
+                    android:textSize="20sp"
+                    android:textStyle="bold"
+                    android:layout_marginBottom="10dp" />
+
+                <HorizontalScrollView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:scrollbars="none">
+
+                    <LinearLayout
+                        android:id="@+id/recentContainer"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal" />
+                </HorizontalScrollView>
+            </LinearLayout>
+
+            <!-- Personalized Song Mixes Section -->
             <TextView
-                android:id="@+id/btnShowOffline"
+                android:id="@+id/txtMixHeader"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Offline Songs"
-                android:textColor="#FF7043"
-                android:textSize="13sp"
-                android:textStyle="bold" />
+                android:text="Song mixes for you"
+                android:textColor="#FFFFFF"
+                android:textSize="20sp"
+                android:textStyle="bold"
+                android:layout_marginBottom="10dp" />
+
+            <LinearLayout
+                android:id="@+id/mixesContainer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:layout_marginBottom="18dp" />
+
+            <!-- Trending / New Releases Section -->
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Trending &amp; New releases  ›"
+                android:textColor="#FFFFFF"
+                android:textSize="20sp"
+                android:textStyle="bold"
+                android:layout_marginBottom="10dp" />
+
+            <HorizontalScrollView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/trendingContainer"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal" />
+            </HorizontalScrollView>
         </LinearLayout>
+    </ScrollView>
+
+    <!-- SECONDARY LIST VIEW (For Search Results & Offline Library) -->
+    <LinearLayout
+        android:id="@+id/listPageContainer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_below="@id/topHeader"
+        android:orientation="vertical"
+        android:paddingHorizontal="18dp"
+        android:paddingBottom="140dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/txtSectionTitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="My Local Library"
+            android:textColor="#FFFFFF"
+            android:textSize="19sp"
+            android:textStyle="bold"
+            android:layout_marginVertical="8dp" />
 
         <ProgressBar
             android:id="@+id/loadingBar"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="center"
-            android:visibility="gone"
-            android:layout_marginVertical="10dp" />
+            android:visibility="gone" />
 
         <ListView
             android:id="@+id/songListView"
@@ -189,7 +255,7 @@
             android:scrollbars="none" />
     </LinearLayout>
 
-    <!-- BOTTOM MINI PLAYER & NAV -->
+    <!-- BOTTOM MINI PLAYER & 3-TAB NAV BAR -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -201,17 +267,17 @@
         <LinearLayout
             android:id="@+id/miniPlayerBar"
             android:layout_width="match_parent"
-            android:layout_height="64dp"
+            android:layout_height="62dp"
             android:orientation="horizontal"
             android:background="@drawable/bg_mini_player"
             android:gravity="center_vertical"
             android:paddingHorizontal="12dp"
-            android:layout_marginBottom="10dp">
+            android:layout_marginBottom="8dp">
 
             <ImageView
                 android:id="@+id/imgMiniArt"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
+                android:layout_width="42dp"
+                android:layout_height="42dp"
                 android:scaleType="centerCrop"
                 android:background="#333333"
                 android:src="@android:drawable/ic_media_play" />
@@ -237,7 +303,7 @@
                     android:id="@+id/currentSongArtist"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Tap to expand player"
+                    android:text="MIHIX Music"
                     android:textColor="#B0B0B0"
                     android:textSize="12sp"
                     android:singleLine="true" />
@@ -257,37 +323,54 @@
                 android:layout_height="40dp"
                 android:background="@android:color/transparent"
                 android:src="@android:drawable/ic_media_next"
-                android:tint="#FFFFFF"
-                android:layout_marginStart="4dp" />
+                android:tint="#FFFFFF" />
         </LinearLayout>
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="54dp"
             android:orientation="horizontal"
-            android:background="@drawable/bg_nav_pill"
-            android:gravity="center">
+            android:gravity="center_vertical">
 
-            <TextView
-                android:id="@+id/navOffline"
+            <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1"
-                android:gravity="center"
-                android:text="My Storage"
-                android:textColor="#FF7043"
-                android:textStyle="bold"
-                android:textSize="13sp" />
+                android:orientation="horizontal"
+                android:background="@drawable/bg_nav_pill"
+                android:gravity="center">
+
+                <TextView
+                    android:id="@+id/navHome"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:text="🏠 Home"
+                    android:textColor="#FF7043"
+                    android:textStyle="bold"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/navLibrary"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:text="🎵 Library"
+                    android:textColor="#CCCCCC"
+                    android:textSize="13sp" />
+            </LinearLayout>
 
             <TextView
-                android:id="@+id/navTrending"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
+                android:id="@+id/btnOpenSearch"
+                android:layout_width="54dp"
+                android:layout_height="54dp"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/bg_nav_pill"
                 android:gravity="center"
-                android:text="Trending Online"
-                android:textColor="#CCCCCC"
-                android:textSize="13sp" />
+                android:text="🔍"
+                android:textSize="18sp" />
         </LinearLayout>
     </LinearLayout>
 
@@ -310,11 +393,7 @@
             android:layout_width="match_parent"
             android:layout_height="36dp"
             android:gravity="center">
-
-            <View
-                android:layout_width="44dp"
-                android:layout_height="5dp"
-                android:background="#55FFFFFF" />
+            <View android:layout_width="44dp" android:layout_height="5dp" android:background="#55FFFFFF" />
         </LinearLayout>
 
         <ImageView
@@ -363,22 +442,8 @@
             android:layout_marginTop="4dp"
             android:layout_marginBottom="22dp">
 
-            <TextView
-                android:id="@+id/txtCurrentTime"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="0:00"
-                android:textColor="#CCCCCC"
-                android:textSize="12sp" />
-
-            <TextView
-                android:id="@+id/txtRemainingTime"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="-0:00"
-                android:textColor="#CCCCCC"
-                android:textSize="12sp" />
+            <TextView android:id="@+id/txtCurrentTime" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="0:00" android:textColor="#CCCCCC" android:textSize="12sp" />
+            <TextView android:id="@+id/txtRemainingTime" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="-0:00" android:textColor="#CCCCCC" android:textSize="12sp" />
         </LinearLayout>
 
         <LinearLayout
@@ -388,31 +453,9 @@
             android:gravity="center"
             android:layout_marginBottom="26dp">
 
-            <ImageButton
-                android:id="@+id/btnFullPrev"
-                android:layout_width="56dp"
-                android:layout_height="56dp"
-                android:background="@android:color/transparent"
-                android:src="@android:drawable/ic_media_previous"
-                android:tint="#FFFFFF" />
-
-            <ImageButton
-                android:id="@+id/btnFullPlayPause"
-                android:layout_width="72dp"
-                android:layout_height="72dp"
-                android:layout_marginHorizontal="28dp"
-                android:background="@android:color/transparent"
-                android:scaleType="fitCenter"
-                android:src="@android:drawable/ic_media_pause"
-                android:tint="#FFFFFF" />
-
-            <ImageButton
-                android:id="@+id/btnFullNext"
-                android:layout_width="56dp"
-                android:layout_height="56dp"
-                android:background="@android:color/transparent"
-                android:src="@android:drawable/ic_media_next"
-                android:tint="#FFFFFF" />
+            <ImageButton android:id="@+id/btnFullPrev" android:layout_width="56dp" android:layout_height="56dp" android:background="@android:color/transparent" android:src="@android:drawable/ic_media_previous" android:tint="#FFFFFF" />
+            <ImageButton android:id="@+id/btnFullPlayPause" android:layout_width="72dp" android:layout_height="72dp" android:layout_marginHorizontal="28dp" android:background="@android:color/transparent" android:scaleType="fitCenter" android:src="@android:drawable/ic_media_pause" android:tint="#FFFFFF" />
+            <ImageButton android:id="@+id/btnFullNext" android:layout_width="56dp" android:layout_height="56dp" android:background="@android:color/transparent" android:src="@android:drawable/ic_media_next" android:tint="#FFFFFF" />
         </LinearLayout>
 
         <LinearLayout
@@ -421,27 +464,10 @@
             android:orientation="horizontal"
             android:gravity="center_vertical">
 
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="🔈"
-                android:textSize="16sp" />
-
-            <SeekBar
-                android:id="@+id/seekBarVolume"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:progressTint="#FFFFFF"
-                android:thumbTint="#FFFFFF"
-                android:progressBackgroundTint="#44FFFFFF" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="🔊"
-                android:textSize="16sp" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="🔈" android:textSize="16sp" />
+            <SeekBar android:id="@+id/seekBarVolume" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:progressTint="#FFFFFF" android:thumbTint="#FFFFFF" android:progressBackgroundTint="#44FFFFFF" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="🔊" android:textSize="16sp" />
         </LinearLayout>
     </LinearLayout>
 </RelativeLayout>
-                    
+            
