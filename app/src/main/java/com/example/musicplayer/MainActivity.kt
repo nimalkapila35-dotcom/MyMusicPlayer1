@@ -391,15 +391,22 @@ class MainActivity : Activity() {
         val btnReset = findViewById<TextView>(R.id.btnResetFx)
         val txtSub = findViewById<TextView>(R.id.txtFxSubtitle)
 
-        val sbSlowed = findViewById<SeekBar>(R.id.sbSlowed); val sbSpeed = findViewById<SeekBar>(R.id.sbSpeed)
-        val sbPitch = findViewById<SeekBar>(R.id.sbPitch); val sbReverb = findViewById<SeekBar>(R.id.sbReverb)
-        val sbBass = findViewById<SeekBar>(R.id.sbBass); val sbDrive = findViewById<SeekBar>(R.id.sbDrive)
+                val sbSlowed = findViewById<SeekBar>(R.id.sbSlowed)
+        val sbSpeed = findViewById<SeekBar>(R.id.sbSpeed)
+        val sbPitch = findViewById<SeekBar>(R.id.sbPitch)
+        val sbReverb = findViewById<SeekBar>(R.id.sbReverb)
+        val sbBass = findViewById<SeekBar>(R.id.sbBass)
+        val sbDrive = findViewById<SeekBar>(R.id.sbDrive)
         val sb8DSpeed = findViewById<SeekBar>(R.id.sb8DSpeed)
 
-        val valSlowed = findViewById<TextView>(R.id.valSlowed); val valSpeed = findViewById<TextView>(R.id.valSpeed)
-        val valPitch = findViewById<TextView>(R.id.valPitch); val valReverb = findViewById<TextView>(R.id.valReverb)
-        val valBass = findViewById<TextView>(R.id.valBass); val valDrive = findViewById<TextView>(R.id.valDrive)
+        val valSlowed = findViewById<TextView>(R.id.valSlowed)
+        val valSpeed = findViewById<TextView>(R.id.valSpeed)
+        val valPitch = findViewById<TextView>(R.id.valPitch)
+        val valReverb = findViewById<TextView>(R.id.valReverb)
+        val valBass = findViewById<TextView>(R.id.valBass)
+        val valDrive = findViewById<TextView>(R.id.valDrive)
         val val8DSpeed = findViewById<TextView>(R.id.val8DSpeed)
+
 
         fun syncFxUi() {
             switchMaster.text = if (fxManager.fxEnabled) "ON" else "OFF"
