@@ -11,225 +11,211 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.webkit.WebView
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.sin
 
 class SoundEffectsManager(private val context: Context) {
-    private val prefs = context.getSharedPreferences("MIHIX_FX", Context.MODE_PRIVATE)
-    private val handler = Handler(Looper.getMainLooper())
 
-    var fxEnabled: Boolean
-        get() = prefs.getBoolean("fx_on", true)
-        set(v) = prefs.edit().putBoolean("fx_on", v).apply()
-
-    var speed: Float
-        get() = prefs.getFloat("fx_speed", 1.0f)
-        set(v) = prefs.edit().putFloat("fx_speed", v).apply()
-
-    var pitch: Float
-        get() = prefs.getFloat("fx_pitch", 1.0f)
-        set(v) = prefs.edit().putFloat("fx_pitch", v).apply()
-
-    var reverbLevel: Int
-        get() = prefs.getInt("fx_reverb", 0)
-        set(v) = prefs.edit().putInt("fx_reverb", v).apply()
-
-    var bassLevel: Int
-        get() = prefs.getInt("fx_bass", 0)
-        set(v) = prefs.edit().putInt("fx_bass", v).apply()
-
-    var driveLevel: Int
-        get() = prefs.getInt("fx_drive", 0)
-        set(v) = prefs.edit().putInt("fx_drive", v).apply()
-
-    var stereoWidth: Int
-        get() = prefs.getInt("fx_stereo", 0)
-        set(v) = prefs.edit().putInt("fx_stereo", v).apply()
-
-    var is8DEnabled: Boolean
-        get() = prefs.getBoolean("fx_8d", false)
-        set(v) = prefs.edit().putBoolean("fx_8d", v).apply()
-
-    var turnSpeedSec: Int
-        get() = prefs.getInt("fx_8d_sec", 10)
-        set(v) = prefs.edit().putInt("fx_8d_sec", v).apply()
-
-    var eqBands: IntArray
-        get() {
-            val raw = prefs.getString("fx_eq", "0,0,0,0,0") ?: "0,0,0,0,0"
-            return raw.split(",").map { it.toIntOrNull() ?: 0 }.toIntArray()
-        }
-        set(v) = prefs.edit().putString("fx_eq", v.joinToString(",")).apply()
+    var fxEnabled = true
+    var is8DEnabled = false
+    var speed = 1.0f
+    var pitch = 1.0f
+    var reverbLevel = 0     // 0..100
+    var bassLevel = 0       // 0..100
+    var driveLevel = 0      // 0..100
+    var turnSpeedSec = 10   // 2..20 sec
 
     private var bassBoost: BassBoost? = null
     private var presetReverb: PresetReverb? = null
+    private var loudnessEnhancer: LoudnessEnhancer? = null
     private var equalizer: Equalizer? = null
-    private var loudness: LoudnessEnhancer? = null
 
-    private var angle8D = 0.0
-    private var activeMediaPlayer: MediaPlayer? = null
-    private var activeWebView: WebView? = null
-    private var isOnline = false
-    private var isDestroyed = false
+    private val panHandler = Handler(Looper.getMainLooper())
+    private var panRunnable: Runnable? = null
+    private var panPhase = 0.0
 
-    init {
-        start8DLoop()
-    }
-
-    private fun start8DLoop() {
-        handler.postDelayed(object : Runnable {
-            override fun run() {
-                if (isDestroyed) return
-                try {
-                    if (fxEnabled && is8DEnabled) {
-                        val step = (2.0 * Math.PI) / (turnSpeedSec.coerceAtLeast(2) * 8.0)
-                        angle8D = (angle8D + step) % (2.0 * Math.PI)
-                        val pan = sin(angle8D).toFloat()
-                        val left = ((1.0f - pan) / 2.0f).coerceIn(0.10f, 1.0f)
-                        val right = ((1.0f + pan) / 2.0f).coerceIn(0.10f, 1.0f)
-
-                        if (!isOnline) {
-                            activeMediaPlayer?.setVolume(left, right)
-                        } else {
-                            val waveVol = (75 + (pan * 25)).toInt().coerceIn(45, 100)
-                            activeWebView?.evaluateJavascript(
-                                "try{var p=document.getElementById('movie_player');if(p&&p.setVolume)p.setVolume($waveVol);}catch(e){}",
-                                null
-                            )
-                        }
-                    }
-                } catch (_: Throwable) {}
-                handler.postDelayed(this, 125)
-            }
-        }, 125)
+    fun resetToFlat() {
+        fxEnabled = true
+        is8DEnabled = false
+        speed = 1.0f
+        pitch = 1.0f
+        reverbLevel = 0
+        bassLevel = 0
+        driveLevel = 0
+        turnSpeedSec = 10
+        stop8DPanner()
     }
 
     fun applyPreset(name: String) {
         fxEnabled = true
         when (name) {
             "Flat" -> resetToFlat()
-            "Bass boost" -> { speed = 1.0f; pitch = 1.0f; reverbLevel = 15; bassLevel = 100; driveLevel = 40; is8DEnabled = false; eqBands = intArrayOf(8, 5, 0, 2, 3) }
-            "Slowed + reverb" -> { speed = 0.84f; pitch = 0.85f; reverbLevel = 80; bassLevel = 60; driveLevel = 10; is8DEnabled = false; eqBands = intArrayOf(5, 3, 0, -2, -3) }
-            "Nightcore" -> { speed = 1.24f; pitch = 1.22f; reverbLevel = 20; bassLevel = 45; driveLevel = 25; is8DEnabled = false; eqBands = intArrayOf(3, 1, 1, 4, 6) }
-            "Lo-fi" -> { speed = 0.90f; pitch = 0.92f; reverbLevel = 65; bassLevel = 55; driveLevel = 20; is8DEnabled = false; eqBands = intArrayOf(4, 2, -2, -5, -8) }
-            "Concert hall" -> { speed = 1.0f; pitch = 1.0f; reverbLevel = 100; bassLevel = 50; driveLevel = 15; is8DEnabled = false; eqBands = intArrayOf(3, 2, 0, 3, 4) }
-            "8D" -> { speed = 1.0f; pitch = 1.0f; reverbLevel = 70; bassLevel = 55; driveLevel = 15; is8DEnabled = true; eqBands = intArrayOf(4, 2, 0, 2, 3) }
+            "Bass boost" -> {
+                is8DEnabled = false; speed = 1.0f; pitch = 1.0f
+                reverbLevel = 10; bassLevel = 85; driveLevel = 40
+            }
+            "Slowed + reverb" -> {
+                is8DEnabled = false; speed = 0.84f; pitch = 0.84f
+                reverbLevel = 80; bassLevel = 35; driveLevel = 15
+            }
+            "Nightcore" -> {
+                is8DEnabled = false; speed = 1.22f; pitch = 1.22f
+                reverbLevel = 15; bassLevel = 30; driveLevel = 25
+            }
+            "Lo-fi" -> {
+                is8DEnabled = false; speed = 0.92f; pitch = 0.94f
+                reverbLevel = 45; bassLevel = 55; driveLevel = 10
+            }
+            "Concert hall" -> {
+                is8DEnabled = false; speed = 1.0f; pitch = 1.0f
+                reverbLevel = 95; bassLevel = 40; driveLevel = 20
+            }
+            "8D" -> {
+                is8DEnabled = true; speed = 0.96f; pitch = 0.98f
+                reverbLevel = 65; bassLevel = 45; driveLevel = 20; turnSpeedSec = 8
+            }
         }
     }
 
-    fun resetToFlat() {
-        speed = 1.0f; pitch = 1.0f; reverbLevel = 0; bassLevel = 0; driveLevel = 0; stereoWidth = 0; is8DEnabled = false
-        eqBands = intArrayOf(0, 0, 0, 0, 0)
-    }
-
-    private fun releaseHardwareEffects() {
-        try { bassBoost?.release() } catch (_: Throwable) {}
-        try { presetReverb?.release() } catch (_: Throwable) {}
-        try { equalizer?.release() } catch (_: Throwable) {}
-        try { loudness?.release() } catch (_: Throwable) {}
-        bassBoost = null; presetReverb = null; equalizer = null; loudness = null
-    }
-
-    private fun applyOfflineHardwareEffects(sessionId: Int, mp: MediaPlayer) {
-        if (sessionId <= 0) return
-        releaseHardwareEffects()
-        try {
-            bassBoost = BassBoost(0, sessionId).apply {
-                setStrength(if (fxEnabled) (bassLevel * 10).coerceIn(0, 1000).toShort() else 0)
-                enabled = fxEnabled && bassLevel > 0
-            }
-        } catch (_: Throwable) {}
-
-        try {
-            presetReverb = PresetReverb(0, sessionId).apply {
-                preset = when {
-                    !fxEnabled || reverbLevel == 0 -> PresetReverb.PRESET_NONE
-                    reverbLevel < 35 -> PresetReverb.PRESET_SMALLROOM
-                    reverbLevel < 65 -> PresetReverb.PRESET_MEDIUMHALL
-                    reverbLevel < 85 -> PresetReverb.PRESET_LARGEHALL
-                    else -> PresetReverb.PRESET_PLATE
-                }
-                enabled = fxEnabled && reverbLevel > 0
-            }
-            if (fxEnabled && reverbLevel > 0) {
-                mp.attachAuxEffect(presetReverb!!.id)
-                mp.setAuxEffectSendLevel((reverbLevel / 100.0f).coerceIn(0.2f, 1.0f))
-            } else {
-                mp.setAuxEffectSendLevel(0f)
-            }
-        } catch (_: Throwable) {}
-
-        try {
-            equalizer = Equalizer(0, sessionId).apply {
-                val bands = eqBands
-                val count = numberOfBands.toInt().coerceAtMost(bands.size)
-                val minL = bandLevelRange[0].toInt()
-                val maxL = bandLevelRange[1].toInt()
-                for (i in 0 until count) {
-                    val mb = (bands[i] * 180).coerceIn(minL, maxL).toShort()
-                    setBandLevel(i.toShort(), if (fxEnabled) mb else 0)
-                }
-                enabled = fxEnabled
-            }
-        } catch (_: Throwable) {}
-
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
-                loudness = LoudnessEnhancer(sessionId).apply {
-                    val gainMb = (driveLevel * 8) + (bassLevel * 3)
-                    setTargetGain(if (fxEnabled) gainMb else 0)
-                    enabled = fxEnabled && gainMb > 0
-                }
-            }
-        } catch (_: Throwable) {}
-    }
-
+    // OFFLINE MEDIA PLAYER FX + SAFE 8D STEREO PANNING
     fun applyToOffline(mp: MediaPlayer) {
-        activeMediaPlayer = mp
-        isOnline = false
+        stop8DPanner()
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                val params = PlaybackParams()
-                params.speed = if (fxEnabled) speed.coerceIn(0.5f, 1.6f) else 1.0f
-                params.pitch = if (fxEnabled) pitch.coerceIn(0.5f, 1.6f) else 1.0f
-                mp.playbackParams = params
+            if (!fxEnabled) {
+                mp.setVolume(1.0f, 1.0f)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    mp.playbackParams = PlaybackParams().setSpeed(1.0f).setPitch(1.0f)
+                }
+                releaseAudioEffects()
+                return
             }
-        } catch (_: Throwable) {}
-        try {
-            applyOfflineHardwareEffects(mp.audioSessionId, mp)
-        } catch (_: Throwable) {}
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                mp.playbackParams = PlaybackParams()
+                    .setSpeed(speed.coerceIn(0.5f, 2.0f))
+                    .setPitch(pitch.coerceIn(0.5f, 2.0f))
+            }
+
+            val sessionId = mp.audioSessionId
+            releaseAudioEffects()
+
+            if (bassLevel > 0) {
+                bassBoost = BassBoost(0, sessionId).apply {
+                    enabled = true
+                    setStrength((bassLevel * 10).coerceIn(0, 1000).toShort())
+                }
+            }
+
+            if (reverbLevel > 0) {
+                presetReverb = PresetReverb(0, sessionId).apply {
+                    preset = when {
+                        reverbLevel > 75 -> PresetReverb.PRESET_LARGEHALL
+                        reverbLevel > 45 -> PresetReverb.PRESET_MEDIUMHALL
+                        reverbLevel > 20 -> PresetReverb.PRESET_MEDIUMROOM
+                        else -> PresetReverb.PRESET_SMALLROOM
+                    }
+                    enabled = true
+                }
+            }
+
+            if (driveLevel > 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
+                loudnessEnhancer = LoudnessEnhancer(sessionId).apply {
+                    setTargetGain(driveLevel * 18)
+                    enabled = true
+                }
+            }
+
+            if (is8DEnabled) {
+                startOffline8DPanner(mp)
+            } else {
+                mp.setVolume(1.0f, 1.0f)
+            }
+        } catch (_: Throwable) {
+            try { mp.setVolume(1.0f, 1.0f) } catch (_: Throwable) {}
+        }
     }
 
+    private fun startOffline8DPanner(mp: MediaPlayer) {
+        panPhase = 0.0
+        panRunnable = object : Runnable {
+            override fun run() {
+                try {
+                    if (fxEnabled && is8DEnabled && mp.isPlaying) {
+                        val periodMs = (turnSpeedSec.coerceIn(2, 20) * 1000.0)
+                        panPhase += (2.0 * PI * 60.0) / periodMs
+                        // Smooth circular pan between 0.18 and 1.0 so audio never goes silent
+                        val pan = sin(panPhase) // -1..1
+                        val left = (0.58 - 0.42 * pan).toFloat().coerceIn(0.16f, 1.0f)
+                        val right = (0.58 + 0.42 * pan).toFloat().coerceIn(0.16f, 1.0f)
+                        mp.setVolume(left, right)
+                    }
+                } catch (_: Throwable) {}
+                panHandler.postDelayed(this, 60)
+            }
+        }
+        panHandler.post(panRunnable!!)
+    }
+
+    // ONLINE YOUTUBE WEB PLAYER FX (CORS-SAFE — NEVER MUTES VIDEO)
     fun applyToOnline(webView: WebView?) {
-        activeWebView = webView
-        isOnline = true
-        releaseHardwareEffects()
+        if (webView == null) return
+        val spd = if (fxEnabled) speed.coerceIn(0.5f, 2.0f) else 1.0f
+        val active8D = fxEnabled && is8DEnabled
+        val turnSec = turnSpeedSec.coerceIn(2, 20)
+        val bassBoostGain = if (fxEnabled) bassLevel else 0
 
-        val effSpeed = if (fxEnabled) speed.coerceIn(0.5f, 1.6f) else 1.0f
-        val preservePitch = if (fxEnabled && (pitch != 1.0f || speed != 1.0f)) "false" else "true"
-
+        // IMPORTANT: Do NOT attach createMediaElementSource() to YouTube <video>,
+        // because YouTube cross-origin media streams become silent under WebAudio CORS policy.
+        // Instead, control native playbackRate and smooth spatial volume wave without disconnecting audio!
         val js = """
             try {
-                var v = document.querySelector('video');
-                if(v) {
-                    v.preservesPitch = $preservePitch;
-                    v.mozPreservesPitch = $preservePitch;
-                    v.webkitPreservesPitch = $preservePitch;
-                    v.playbackRate = $effSpeed;
-                }
-                var p = document.getElementById('movie_player');
-                if(p && p.setPlaybackRate) {
-                    p.setPlaybackRate($effSpeed);
-                }
+                (function() {
+                    var v = document.querySelector('video');
+                    if (!v) return;
+                    v.muted = false;
+                    v.playbackRate = $spd;
+                    if (window._mihix8dTimer) {
+                        clearInterval(window._mihix8dTimer);
+                        window._mihix8dTimer = null;
+                    }
+                    if ($active8D) {
+                        var phase = 0;
+                        var baseVol = Math.max(0.4, v.volume || 1.0);
+                        window._mihix8dTimer = setInterval(function() {
+                            var vid = document.querySelector('video');
+                            if (!vid) return;
+                            vid.muted = false;
+                            phase += (2 * Math.PI * 0.08) / $turnSec;
+                            // Gentle 3D spatial wave (0.62 to 1.0) keeping audio loud and clear
+                            var wave = 0.81 + 0.19 * Math.cos(phase);
+                            vid.volume = Math.min(1.0, Math.max(0.55, baseVol * wave));
+                        }, 80);
+                    } else {
+                        v.volume = 1.0;
+                    }
+                })();
             } catch(e) {}
         """.trimIndent()
-        try {
-            webView?.evaluateJavascript(js, null)
-        } catch (_: Throwable) {}
+
+        webView.evaluateJavascript(js, null)
+    }
+
+    private fun stop8DPanner() {
+        panRunnable?.let { panHandler.removeCallbacks(it) }
+        panRunnable = null
+    }
+
+    private fun releaseAudioEffects() {
+        try { bassBoost?.release() } catch (_: Throwable) {}
+        try { presetReverb?.release() } catch (_: Throwable) {}
+        try { loudnessEnhancer?.release() } catch (_: Throwable) {}
+        try { equalizer?.release() } catch (_: Throwable) {}
+        bassBoost = null; presetReverb = null; loudnessEnhancer = null; equalizer = null
     }
 
     fun release() {
-        isDestroyed = true
-        handler.removeCallbacksAndMessages(null)
-        releaseHardwareEffects()
+        stop8DPanner()
+        releaseAudioEffects()
     }
 }
