@@ -1,10 +1,16 @@
 package com.example.musicplayer
 
+import android.animation.ArgbEvaluator
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
 import android.media.MediaMetadataRetriever
+import android.view.View
 import android.widget.ImageView
 import org.json.JSONArray
 import org.json.JSONObject
@@ -28,13 +34,17 @@ fun getLocalAlbumArt(song: Song): Bitmap? {
     return bitmap
 }
 
-fun Activity.loadOnlineThumb(urlStr: String, imageView: ImageView) {
+fun Activity.loadOnlineThumb(urlStr: String, imageView: ImageView, onBitmapLoaded: ((Bitmap) -> Unit)? = null) {
     if (urlStr.isEmpty()) return
     val videoId = Regex("/vi/([a-zA-Z0-9_-]{11})/").find(urlStr)?.groupValues?.get(1)
     val cacheKey = videoId ?: urlStr
 
     if (onlineArtCache.containsKey(cacheKey)) {
-        imageView.setImageBitmap(onlineArtCache[cacheKey])
+        val cached = onlineArtCache[cacheKey]
+        if (cached != null) {
+            imageView.setImageBitmap(cached)
+            onBitmapLoaded?.invoke(cached)
+        }
         return
     }
 
@@ -51,8 +61,46 @@ fun Activity.loadOnlineThumb(urlStr: String, imageView: ImageView) {
         }
         if (bmp != null) {
             onlineArtCache[cacheKey] = bmp
-            runOnUiThread { imageView.setImageBitmap(bmp) }
+            runOnUiThread {
+                imageView.setImageBitmap(bmp)
+                onBitmapLoaded?.invoke(bmp)
+            }
         }
+    }
+}
+
+// Extract dominant color from album art and smoothly animate gradient background
+fun animateAmbientBackground(view: View, bitmap: Bitmap?) {
+    var targetColor = Color.parseColor("#261815")
+    if (bitmap != null) {
+        try {
+            val scaled = Bitmap.createScaledBitmap(bitmap, 10, 10, true)
+            var r = 0; var g = 0; var b = 0; var count = 0
+            for (x in 0 until 10) {
+                for (y in 0 until 10) {
+                    val px = scaled.getPixel(x, y)
+                    r += Color.red(px); g += Color.green(px); b += Color.blue(px); count++
+                }
+            }
+            // Darken slightly so white text stays crisp and readable
+            targetColor = Color.rgb(((r / count) * 0.45).toInt(), ((g / count) * 0.45).toInt(), ((b / count) * 0.45).toInt())
+        } catch (_: Exception) {}
+    }
+
+    val startColor = (view.tag as? Int) ?: Color.parseColor("#121212")
+    view.tag = targetColor
+
+    ValueAnimator.ofObject(ArgbEvaluator(), startColor, targetColor).apply {
+        duration = 650
+        addUpdateListener { anim ->
+            val c = anim.animatedValue as Int
+            val grad = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(c, Color.parseColor("#0D0D0D"))
+            )
+            view.background = grad
+        }
+        start()
     }
 }
 
