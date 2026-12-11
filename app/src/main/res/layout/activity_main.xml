@@ -95,14 +95,87 @@
         <ListView android:id="@+id/songListView" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:divider="@android:color/transparent" android:dividerHeight="4dp" android:scrollbars="none" />
     </LinearLayout>
 
-    <!-- 📺 SRI LANKA LIVE TV PAGE -->
-    <LinearLayout android:id="@+id/tvPageContainer" android:layout_width="match_parent" android:layout_height="match_parent" android:layout_below="@id/topHeader" android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingBottom="140dp" android:visibility="gone">
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginTop="4dp" android:layout_marginBottom="12dp">
-            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="🇱🇰 Sri Lanka Live TV" android:textColor="#FFFFFF" android:textSize="20sp" android:fontFamily="sans-serif-medium" android:textStyle="bold" />
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="HD Streams" android:textColor="#FF7043" android:textSize="12sp" android:fontFamily="sans-serif-medium" android:textStyle="bold" />
+    <!-- 🌍 3D GLOBE + WORLD LIVE TV PAGE -->
+    <LinearLayout
+        android:id="@+id/tvPageContainer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_below="@id/topHeader"
+        android:orientation="vertical"
+        android:paddingHorizontal="16dp"
+        android:paddingBottom="135dp"
+        android:visibility="gone">
+
+        <!-- Country Search Input -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:orientation="horizontal"
+            android:background="@drawable/bg_card_rounded"
+            android:gravity="center_vertical"
+            android:paddingHorizontal="14dp"
+            android:layout_marginBottom="8dp">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="🌍 " android:textSize="15sp" />
+            <EditText
+                android:id="@+id/edtTvCountrySearch"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@android:color/transparent"
+                android:hint="Search any country (Sri Lanka, India, USA...)"
+                android:textColor="#FFFFFF"
+                android:textColorHint="#888888"
+                android:fontFamily="sans-serif-medium"
+                android:textSize="13sp"
+                android:singleLine="true" />
+            <TextView android:id="@+id/btnClearTvCountry" android:layout_width="28dp" android:layout_height="28dp" android:gravity="center" android:text="✕" android:textColor="#AAAAAA" android:textSize="14sp" />
         </LinearLayout>
 
-        <ScrollView android:layout_width="match_parent" android:layout_height="match_parent" android:scrollbars="none">
+        <!-- Country Search Suggestions -->
+        <ListView
+            android:id="@+id/tvCountrySuggestionList"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:maxHeight="170dp"
+            android:background="#1A1A1A"
+            android:divider="#2A2A2A"
+            android:dividerHeight="1dp"
+            android:visibility="gone" />
+
+        <!-- Interactive 60FPS 3D Globe Container -->
+        <FrameLayout
+            android:id="@+id/globeHolder"
+            android:layout_width="match_parent"
+            android:layout_height="230dp"
+            android:background="#050811"
+            android:layout_marginBottom="10dp" />
+
+        <!-- Selected Country Header -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginBottom="8dp">
+            <TextView
+                android:id="@+id/txtSelectedCountryTitle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="🇱🇰 Sri Lanka Channels"
+                android:textColor="#FFFFFF"
+                android:textSize="17sp"
+                android:fontFamily="sans-serif-medium"
+                android:textStyle="bold" />
+            <ProgressBar
+                android:id="@+id/tvChannelsLoading"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <!-- Channels List for Selected Country -->
+        <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:scrollbars="none">
             <LinearLayout android:id="@+id/tvGridContainer" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" />
         </ScrollView>
     </LinearLayout>
@@ -123,14 +196,14 @@
             <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:orientation="horizontal" android:background="@drawable/bg_nav_pill" android:gravity="center">
                 <TextView android:id="@+id/navHome" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="🏠 Home" android:textColor="#FF7043" android:fontFamily="sans-serif-medium" android:textStyle="bold" android:textSize="12sp" />
                 <TextView android:id="@+id/navLibrary" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="🎵 Library" android:textColor="#CCCCCC" android:fontFamily="sans-serif-medium" android:textSize="12sp" />
-                <TextView android:id="@+id/navLiveTv" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="📺 Live TV" android:textColor="#CCCCCC" android:fontFamily="sans-serif-medium" android:textSize="12sp" />
+                <TextView android:id="@+id/navLiveTv" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="🌍 Live TV" android:textColor="#CCCCCC" android:fontFamily="sans-serif-medium" android:textSize="12sp" />
             </LinearLayout>
 
             <ImageButton android:id="@+id/btnOpenSearch" android:layout_width="56dp" android:layout_height="56dp" android:layout_marginStart="8dp" android:background="@drawable/bg_glass_circle" android:src="@drawable/ic_search_glass" android:scaleType="centerInside" android:padding="15dp" />
         </LinearLayout>
     </LinearLayout>
 
-    <!-- 📺 LIVE TV PLAYER OVERLAY (HARDWARE ACCELERATED) -->
+    <!-- 📺 CLEAN FULLSCREEN VIDEO PLAYER OVERLAY (NO YOUTUBE LOGO / NO SHARE / VIDEO ONLY) -->
     <LinearLayout
         android:id="@+id/tvPlayerOverlay"
         android:layout_width="match_parent"
@@ -141,10 +214,10 @@
         android:clickable="true"
         android:focusable="true">
 
-        <LinearLayout android:id="@+id/tvPlayerTopBar" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:paddingHorizontal="16dp" android:paddingVertical="12dp" android:background="#121212">
+        <LinearLayout android:id="@+id/tvPlayerTopBar" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:paddingHorizontal="16dp" android:paddingVertical="10dp" android:background="#121212">
             <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
-                <TextView android:id="@+id/txtTvNowTitle" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="TV Derana" android:textColor="#FFFFFF" android:textSize="18sp" android:fontFamily="sans-serif-medium" android:textStyle="bold" />
-                <TextView android:id="@+id/txtTvNowTag" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="🔴 LIVE" android:textColor="#FF7043" android:textSize="12sp" />
+                <TextView android:id="@+id/txtTvNowTitle" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="TV Channel" android:textColor="#FFFFFF" android:textSize="17sp" android:fontFamily="sans-serif-medium" android:textStyle="bold" android:singleLine="true" />
+                <TextView android:id="@+id/txtTvNowTag" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="🔴 LIVE STREAM" android:textColor="#FF7043" android:textSize="11sp" />
             </LinearLayout>
             <TextView android:id="@+id/btnTvFullscreen" android:layout_width="wrap_content" android:layout_height="34dp" android:background="@drawable/bg_card_rounded" android:gravity="center" android:paddingHorizontal="12dp" android:layout_marginEnd="8dp" android:text="⛶ Fullscreen" android:textColor="#FFFFFF" android:textSize="12sp" android:textStyle="bold" />
             <TextView android:id="@+id/btnCloseTvPlayer" android:layout_width="36dp" android:layout_height="36dp" android:background="@drawable/bg_card_rounded" android:gravity="center" android:text="✕" android:textColor="#FFFFFF" android:textSize="16sp" />
@@ -152,11 +225,25 @@
 
         <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:background="#000000">
             <FrameLayout android:id="@+id/tvVideoHolder" android:layout_width="match_parent" android:layout_height="match_parent" />
+            <!-- Floating Exit Fullscreen Button (Visible only in Fullscreen) -->
+            <TextView
+                android:id="@+id/btnExitFullscreenFloat"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:layout_gravity="top|end"
+                android:layout_margin="14dp"
+                android:background="#88000000"
+                android:gravity="center"
+                android:paddingHorizontal="12dp"
+                android:text="✕ Exit Fullscreen"
+                android:textColor="#FFFFFF"
+                android:textSize="12sp"
+                android:visibility="gone" />
             <ProgressBar android:id="@+id/tvLoader" android:layout_width="42dp" android:layout_height="42dp" android:layout_gravity="center" />
         </FrameLayout>
 
-        <LinearLayout android:id="@+id/tvPlayerBottomBar" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:background="#121212" android:padding="14dp">
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Switch Channel" android:textColor="#AAAAAA" android:textSize="12sp" android:layout_marginBottom="8dp" />
+        <LinearLayout android:id="@+id/tvPlayerBottomBar" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:background="#121212" android:padding="12dp">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="More Channels in this Country" android:textColor="#AAAAAA" android:textSize="11sp" android:layout_marginBottom="6dp" />
             <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content" android:scrollbars="none">
                 <LinearLayout android:id="@+id/tvQuickSwitchRow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" />
             </HorizontalScrollView>
