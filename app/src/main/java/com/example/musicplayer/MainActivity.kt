@@ -3,6 +3,7 @@ package com.example.musicplayer
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -41,6 +42,8 @@ class MainActivity : Activity() {
     private lateinit var trendingContainer: LinearLayout
     private lateinit var infiniteFeedContainer: LinearLayout
     private lateinit var infiniteLoadingBar: ProgressBar
+    private lateinit var playlistsStripContainer: LinearLayout
+    private lateinit var btnDeletePlaylist: TextView
     private lateinit var songListView: ListView
     private lateinit var suggestionListView: ListView
     private lateinit var searchBarContainer: LinearLayout
@@ -59,6 +62,8 @@ class MainActivity : Activity() {
     private lateinit var imgFullArt: ImageView
     private lateinit var txtFullTitle: TextView
     private lateinit var txtFullArtist: TextView
+    private lateinit var btnHeartSong: TextView
+    private lateinit var btnAddToPlaylist: TextView
     private lateinit var seekBarTime: SeekBar
     private lateinit var txtCurrentTime: TextView
     private lateinit var txtRemainingTime: TextView
@@ -66,7 +71,7 @@ class MainActivity : Activity() {
     private lateinit var seekBarVolume: SeekBar
 
     private var songList = ArrayList<Song>()
-    private var suggestionList = ArrayList<String>()
+    private var suggestionSongs = ArrayList<Song>()
     private var mediaPlayer: MediaPlayer? = null
     private var webPlayer: BackgroundWebView? = null
     private lateinit var audioManager: AudioManager
@@ -80,6 +85,8 @@ class MainActivity : Activity() {
     private var isLoadingMoreFeed = false
     private var infinitePageIndex = 0
     private var currentIndex = 0
+    private var currentActiveSong: Song? = null
+    private var activePlaylistName: String? = null
     private var touchStartY = 0f
     private val uiHandler = Handler(Looper.getMainLooper())
     private var suggestRunnable: Runnable? = null
@@ -117,6 +124,7 @@ class MainActivity : Activity() {
         recentSection = findViewById(R.id.recentSection); recentContainer = findViewById(R.id.recentContainer)
         mixesContainer = findViewById(R.id.mixesContainer); trendingContainer = findViewById(R.id.trendingContainer)
         infiniteFeedContainer = findViewById(R.id.infiniteFeedContainer); infiniteLoadingBar = findViewById(R.id.infiniteLoadingBar)
+        playlistsStripContainer = findViewById(R.id.playlistsStripContainer); btnDeletePlaylist = findViewById(R.id.btnDeletePlaylist)
         songListView = findViewById(R.id.songListView); suggestionListView = findViewById(R.id.suggestionListView)
         searchBarContainer = findViewById(R.id.searchBarContainer); currentSongTitle = findViewById(R.id.currentSongTitle)
         currentSongArtist = findViewById(R.id.currentSongArtist); txtSectionTitle = findViewById(R.id.txtSectionTitle)
@@ -126,6 +134,7 @@ class MainActivity : Activity() {
         navHome = findViewById(R.id.navHome); navLibrary = findViewById(R.id.navLibrary)
         fullPlayerLayout = findViewById(R.id.fullPlayerLayout); imgFullArt = findViewById(R.id.imgFullArt)
         txtFullTitle = findViewById(R.id.txtFullTitle); txtFullArtist = findViewById(R.id.txtFullArtist)
+        btnHeartSong = findViewById(R.id.btnHeartSong); btnAddToPlaylist = findViewById(R.id.btnAddToPlaylist)
         seekBarTime = findViewById(R.id.seekBarTime); txtCurrentTime = findViewById(R.id.txtCurrentTime)
         txtRemainingTime = findViewById(R.id.txtRemainingTime); btnFullPlayPause = findViewById(R.id.btnFullPlayPause)
         seekBarVolume = findViewById(R.id.seekBarVolume)
@@ -140,7 +149,7 @@ class MainActivity : Activity() {
         val prefs = getSharedPreferences("MIHIX_PREFS", Context.MODE_PRIVATE)
         isHighQuality = prefs.getBoolean("HQ_AUDIO", true); updateHqUi()
 
-        setupSearch(); setupPlayerControls(); setupInfiniteScroll()
+        setupSearch(); setupPlayerControls(); setupFavoritesAndPlaylists(); setupInfiniteScroll()
         findViewById<LinearLayout>(R.id.btnHqToggle).setOnClickListener { v ->
             bounce(v); isHighQuality = !isHighQuality; prefs.edit().putBoolean("HQ_AUDIO", isHighQuality).apply(); updateHqUi()
             if (isOnlinePlaying) {
@@ -166,7 +175,110 @@ class MainActivity : Activity() {
         }
     }
 
-    // INFINITE VERTICAL + HORIZONTAL LARGE THUMBNAIL CAROUSEL ROWS
+    // ❤️ HEART FAVOURITES & CUSTOM PLAYLISTS
+    private fun setupFavoritesAndPlaylists() {
+        btnHeartSong.setOnClickListener {
+            bounce(it)
+            val s = currentActiveSong ?: return@setOnClickListener
+            val liked = toggleLikeSong(s)
+            btnHeartSong.text = if (liked) "❤️" else "🤍"
+            Toast.makeText(this, if (liked) "Added to Liked Songs ❤️" else "Removed from Liked Songs", Toast.LENGTH_SHORT).show()
+            if (listPageContainer.visibility == View.VISIBLE) renderLibraryPlaylistsStrip()
+        }
+
+        btnAddToPlaylist.setOnClickListener {
+            bounce(it)
+            val s = currentActiveSong ?: return@setOnClickListener
+            val existing = getAllPlaylistNames()
+            val options = arrayOf("+ Create New Playlist") + existing.toTypedArray()
+
+            AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Add to Playlist")
+                .setItems(options) { _, which ->
+                    if (which == 0) showCreatePlaylistDialog(s)
+                    else {
+                        val plName = existing[which - 1]
+                        addSongToPlaylist(plName, s)
+                        Toast.makeText(this, "Added to '$plName'", Toast.LENGTH_SHORT).show()
+                        if (listPageContainer.visibility == View.VISIBLE) renderLibraryPlaylistsStrip()
+                    }
+                }.show()
+        }
+
+        btnDeletePlaylist.setOnClickListener {
+            val pl = activePlaylistName ?: return@setOnClickListener
+            deleteCustomPlaylist(pl)
+            activePlaylistName = null
+            btnDeletePlaylist.visibility = View.GONE
+            Toast.makeText(this, "Deleted playlist '$pl'", Toast.LENGTH_SHORT).show()
+            renderLibraryPlaylistsStrip()
+            showLibrary()
+        }
+    }
+
+    private fun showCreatePlaylistDialog(songToAdd: Song?) {
+        val input = EditText(this).apply { hint = "Enter playlist name..."; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); setPadding(40, 30, 40, 30) }
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Create New Playlist")
+            .setView(input)
+            .setPositiveButton("Create") { _, _ ->
+                val name = input.text.toString().trim()
+                if (name.isNotEmpty()) {
+                    if (songToAdd != null) addSongToPlaylist(name, songToAdd) else createCustomPlaylist(name)
+                    Toast.makeText(this, "Playlist '$name' saved!", Toast.LENGTH_SHORT).show()
+                    if (listPageContainer.visibility == View.VISIBLE) renderLibraryPlaylistsStrip()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun renderLibraryPlaylistsStrip() {
+        playlistsStripContainer.removeAllViews()
+        val dp = resources.displayMetrics.density
+
+        fun addChip(label: String, isSelected: Boolean, onClick: () -> Unit) {
+            val tv = TextView(this).apply {
+                text = label
+                setTextColor(if (isSelected) Color.WHITE else Color.parseColor("#CCCCCC"))
+                textSize = 13f
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                setPadding((14 * dp).toInt(), (8 * dp).toInt(), (14 * dp).toInt(), (8 * dp).toInt())
+                setBackgroundColor(Color.parseColor(if (isSelected) "#FF7043" else "#242424"))
+                layoutParams = LinearLayout.LayoutParams(-2, -2).apply { marginEnd = (8 * dp).toInt() }
+                setOnClickListener { bounce(this); onClick() }
+            }
+            playlistsStripContainer.addView(tv)
+        }
+
+        val likedCount = getLikedSongs().size
+        addChip("📱 Local Files", activePlaylistName == null && txtSectionTitle.text == "My Local Library") {
+            activePlaylistName = null; btnDeletePlaylist.visibility = View.GONE
+            showLibrary()
+        }
+
+        addChip("❤️ Liked ($likedCount)", activePlaylistName == "__LIKED__") {
+            activePlaylistName = "__LIKED__"; btnDeletePlaylist.visibility = View.GONE
+            txtSectionTitle.text = "❤️ Liked Songs ($likedCount)"
+            songList = getLikedSongs()
+            updateList()
+            renderLibraryPlaylistsStrip()
+        }
+
+        getAllPlaylistNames().forEach { plName ->
+            val count = getPlaylistSongs(plName).size
+            addChip("🎵 $plName ($count)", activePlaylistName == plName) {
+                activePlaylistName = plName; btnDeletePlaylist.visibility = View.VISIBLE
+                txtSectionTitle.text = "📂 $plName ($count)"
+                songList = getPlaylistSongs(plName)
+                updateList()
+                renderLibraryPlaylistsStrip()
+            }
+        }
+
+        addChip("+ New Playlist", false) { showCreatePlaylistDialog(null) }
+    }
+
     private fun setupInfiniteScroll() {
         homeScrollView.viewTreeObserver.addOnScrollChangedListener {
             val v = homeScrollView.getChildAt(homeScrollView.childCount - 1) ?: return@addOnScrollChangedListener
@@ -177,23 +289,17 @@ class MainActivity : Activity() {
     }
 
     private fun loadMoreHorizontalRows() {
-        isLoadingMoreFeed = true
-        infiniteLoadingBar.visibility = View.VISIBLE
-
-        // Load 2 horizontal carousel rows at a time so user can scroll infinitely down & sideways
-        val firstIdx = infinitePageIndex % feedCategories.size
-        val secondIdx = (infinitePageIndex + 1) % feedCategories.size
+        isLoadingMoreFeed = true; infiniteLoadingBar.visibility = View.VISIBLE
+        val idx1 = infinitePageIndex % feedCategories.size
+        val idx2 = (infinitePageIndex + 1) % feedCategories.size
         infinitePageIndex += 2
+        val (t1, q1) = feedCategories[idx1]; val (t2, q2) = feedCategories[idx2]
 
-        val (title1, query1) = feedCategories[firstIdx]
-        val (title2, query2) = feedCategories[secondIdx]
-
-        fetchSongs(query1, 12) { list1 ->
-            if (list1.isNotEmpty()) addHorizontalShelf(title1, list1)
-            fetchSongs(query2, 12) { list2 ->
-                isLoadingMoreFeed = false
-                infiniteLoadingBar.visibility = View.GONE
-                if (list2.isNotEmpty()) addHorizontalShelf(title2, list2)
+        fetchSongs(q1, 12) { l1 ->
+            if (l1.isNotEmpty()) addHorizontalShelf(t1, l1)
+            fetchSongs(q2, 12) { l2 ->
+                isLoadingMoreFeed = false; infiniteLoadingBar.visibility = View.GONE
+                if (l2.isNotEmpty()) addHorizontalShelf(t2, l2)
             }
         }
     }
@@ -201,25 +307,15 @@ class MainActivity : Activity() {
     private fun addHorizontalShelf(sectionTitle: String, songs: List<Song>) {
         val dp = resources.displayMetrics.density
         val header = TextView(this).apply {
-            text = "$sectionTitle  ›"
-            setTextColor(Color.WHITE)
-            textSize = 20f
-            setTypeface(null, Typeface.BOLD)
+            text = "$sectionTitle  ›"; setTextColor(Color.WHITE); textSize = 20f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setPadding(0, (6 * dp).toInt(), 0, (10 * dp).toInt())
         }
-        val hScroll = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = (20 * dp).toInt() }
-        }
-        val rowContainer = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-        }
-        songs.forEach { song ->
-            rowContainer.addView(createCard(song, songs))
-        }
+        val hScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = (20 * dp).toInt() } }
+        val rowContainer = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        songs.forEach { rowContainer.addView(createCard(it, songs)) }
         hScroll.addView(rowContainer)
-        infiniteFeedContainer.addView(header)
-        infiniteFeedContainer.addView(hScroll)
+        infiniteFeedContainer.addView(header); infiniteFeedContainer.addView(hScroll)
     }
 
     private fun loadDashboard() {
@@ -243,9 +339,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun renderTrending(list: List<Song>) {
-        trendingContainer.removeAllViews(); list.forEach { trendingContainer.addView(createCard(it, list)) }
-    }
+    private fun renderTrending(list: List<Song>) { trendingContainer.removeAllViews(); list.forEach { trendingContainer.addView(createCard(it, list)) } }
 
     private fun refreshRecent() {
         val list = getRecentSongs(); if (list.isEmpty()) { recentSection.visibility = View.GONE; return }
@@ -260,7 +354,7 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams((148 * dp).toInt(), -2).apply { marginEnd = (12 * dp).toInt() }
             val img = ImageView(context).apply { layoutParams = LinearLayout.LayoutParams((148 * dp).toInt(), (148 * dp).toInt()); scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(Color.parseColor("#222222")) }
             loadOnlineThumb(s.thumbUrl, img, false)
-            val t = TextView(context).apply { text = s.title; setTextColor(Color.WHITE); textSize = 13f; setTypeface(null, Typeface.BOLD); maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(0, (6 * dp).toInt(), 0, 0) }
+            val t = TextView(context).apply { text = s.title; setTextColor(Color.WHITE); textSize = 13f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(0, (6 * dp).toInt(), 0, 0) }
             val a = TextView(context).apply { text = s.artist; setTextColor(Color.parseColor("#AAAAAA")); textSize = 11f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
             addView(img); addView(t); addView(a)
             setOnClickListener { bounce(it); songList = ArrayList(q); currentIndex = q.indexOf(s).coerceAtLeast(0); playSong(currentIndex) }
@@ -335,6 +429,7 @@ class MainActivity : Activity() {
         })
     }
 
+    // 🔍 RICH SEARCH WITH SMALL THUMBNAIL + MODERN FONT SUGGESTIONS
     private fun setupSearch() {
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
         findViewById<ImageButton>(R.id.btnOpenSearch).setOnClickListener { bounce(it); searchBarContainer.visibility = View.VISIBLE; edtSearch.requestFocus(); imm.showSoftInput(edtSearch, InputMethodManager.SHOW_IMPLICIT) }
@@ -346,30 +441,63 @@ class MainActivity : Activity() {
             override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {
                 suggestRunnable?.let { uiHandler.removeCallbacks(it) }; val t = s?.toString()?.trim() ?: ""
                 if (t.length < 2) { suggestionListView.visibility = View.GONE; return }
-                suggestRunnable = Runnable { fetchSuggestions(t) }; uiHandler.postDelayed(suggestRunnable!!, 250)
+                suggestRunnable = Runnable { fetchRichSongSuggestions(t) }; uiHandler.postDelayed(suggestRunnable!!, 300)
             }
             override fun afterTextChanged(s: Editable?) {}
         })
-        suggestionListView.setOnItemClickListener { _, _, p, _ -> val pick = suggestionList[p]; edtSearch.setText(pick); suggestionListView.visibility = View.GONE; imm.hideSoftInputFromWindow(edtSearch.windowToken, 0); doSearch(pick) }
+        suggestionListView.setOnItemClickListener { _, _, pos, _ ->
+            val picked = suggestionSongs[pos]
+            suggestionListView.visibility = View.GONE
+            imm.hideSoftInputFromWindow(edtSearch.windowToken, 0)
+            songList = ArrayList(suggestionSongs)
+            currentIndex = pos
+            playSong(currentIndex)
+        }
     }
 
-    private fun fetchSuggestions(q: String) {
-        thread {
-            try {
-                val c = (URL("https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&q=${URLEncoder.encode(q, "UTF-8")}").openConnection() as HttpURLConnection).apply { setRequestProperty("User-Agent", "Mozilla/5.0") }
-                val arr = JSONArray(c.inputStream.bufferedReader().readText()).getJSONArray(1); val items = ArrayList<String>()
-                for (i in 0 until arr.length().coerceAtMost(6)) items.add(arr.getString(i))
-                runOnUiThread {
-                    if (items.isNotEmpty() && searchBarContainer.visibility == View.VISIBLE) {
-                        suggestionList.clear(); suggestionList.addAll(items)
-                        suggestionListView.adapter = object : BaseAdapter() {
-                            override fun getCount() = suggestionList.size; override fun getItem(p: Int) = suggestionList[p]; override fun getItemId(p: Int) = p.toLong()
-                            override fun getView(p: Int, cv: View?, pr: ViewGroup) = TextView(this@MainActivity).apply { text = "🔍  ${suggestionList[p]}"; setTextColor(Color.WHITE); textSize = 14f; setPadding(36, 24, 36, 24) }
+    private fun fetchRichSongSuggestions(query: String) {
+        fetchSongs("$query song", 6) { songs ->
+            if (songs.isNotEmpty() && searchBarContainer.visibility == View.VISIBLE) {
+                suggestionSongs.clear(); suggestionSongs.addAll(songs)
+                val dp = resources.displayMetrics.density
+                suggestionListView.adapter = object : BaseAdapter() {
+                    override fun getCount() = suggestionSongs.size
+                    override fun getItem(p: Int) = suggestionSongs[p]
+                    override fun getItemId(p: Int) = p.toLong()
+                    override fun getView(p: Int, cv: View?, pr: ViewGroup): View {
+                        val s = suggestionSongs[p]
+                        val row = LinearLayout(this@MainActivity).apply {
+                            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                            setPadding((12 * dp).toInt(), (8 * dp).toInt(), (12 * dp).toInt(), (8 * dp).toInt())
                         }
-                        suggestionListView.visibility = View.VISIBLE
+                        val thumb = ImageView(this@MainActivity).apply {
+                            layoutParams = LinearLayout.LayoutParams((42 * dp).toInt(), (42 * dp).toInt())
+                            scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(Color.parseColor("#2A2A2A"))
+                        }
+                        loadOnlineThumb(s.thumbUrl, thumb, false)
+
+                        val textCol = LinearLayout(this@MainActivity).apply {
+                            orientation = LinearLayout.VERTICAL
+                            layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = (12 * dp).toInt() }
+                        }
+                        val tvTitle = TextView(this@MainActivity).apply {
+                            text = s.title; setTextColor(Color.WHITE); textSize = 14f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                        }
+                        val tvArtist = TextView(this@MainActivity).apply {
+                            text = s.artist; setTextColor(Color.parseColor("#9E9E9E")); textSize = 12f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+                        }
+                        val playBadge = TextView(this@MainActivity).apply {
+                            text = "▶"; setTextColor(Color.parseColor("#FF7043")); textSize = 13f; setPadding((8 * dp).toInt(), 0, 0, 0)
+                        }
+                        textCol.addView(tvTitle); textCol.addView(tvArtist)
+                        row.addView(thumb); row.addView(textCol); row.addView(playBadge)
+                        return row
                     }
                 }
-            } catch (_: Exception) {}
+                suggestionListView.visibility = View.VISIBLE
+            } else suggestionListView.visibility = View.GONE
         }
     }
 
@@ -422,7 +550,9 @@ class MainActivity : Activity() {
         homeScrollView.visibility = View.GONE; listPageContainer.visibility = View.VISIBLE
         navLibrary.setTextColor(Color.parseColor("#FF7043")); navLibrary.setTypeface(null, Typeface.BOLD)
         navHome.setTextColor(Color.parseColor("#CCCCCC")); navHome.setTypeface(null, Typeface.NORMAL)
+        activePlaylistName = null; btnDeletePlaylist.visibility = View.GONE
         txtSectionTitle.text = "My Local Library"
+        renderLibraryPlaylistsStrip()
         val perm = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
         if (checkSelfPermission(perm) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(perm), 101) else loadOffline()
     }
@@ -441,6 +571,7 @@ class MainActivity : Activity() {
 
     private fun doSearch(q: String) {
         homeScrollView.visibility = View.GONE; listPageContainer.visibility = View.VISIBLE; txtSectionTitle.text = "Results: $q"
+        btnDeletePlaylist.visibility = View.GONE
         loadingBar.visibility = View.VISIBLE; songList.clear(); updateList()
         fetchSongs("$q song", 25) { loadingBar.visibility = View.GONE; songList.clear(); songList.addAll(it); updateList() }
     }
@@ -480,7 +611,9 @@ class MainActivity : Activity() {
     }
 
     private fun playSong(idx: Int) {
-        val s = songList[idx]; currentSongTitle.text = s.title; currentSongArtist.text = s.artist; txtFullTitle.text = s.title; txtFullArtist.text = s.artist
+        val s = songList[idx]; currentActiveSong = s
+        currentSongTitle.text = s.title; currentSongArtist.text = s.artist; txtFullTitle.text = s.title; txtFullArtist.text = s.artist
+        btnHeartSong.text = if (isSongLiked(s)) "❤️" else "🤍"
         seekBarTime.progress = 0; txtCurrentTime.text = "0:00"; txtRemainingTime.text = "-0:00"
         try { val i = Intent(this, MusicService::class.java).putExtra("TITLE", s.title).putExtra("ARTIST", s.artist); if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i) } catch (_: Throwable) {}
 
