@@ -126,29 +126,61 @@ class MainActivity : Activity() {
             Toast.makeText(this, if (isHighQuality) "HQ Audio ON" else "HQ Audio OFF", Toast.LENGTH_SHORT).show()
         }
 
+        // Setup Volume Slider independently (0 to 100%)
+        seekBarVolume.max = 100
+        val initMax = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val initCur = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+        seekBarVolume.progress = (initCur * 100) / initMax
+
         findViewById<LinearLayout>(R.id.miniPlayerBar).setOnClickListener {
             if (songList.isNotEmpty()) {
-                seekBarVolume.max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-                seekBarVolume.progress = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                val m = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                val c = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                seekBarVolume.max = 100
+                seekBarVolume.progress = (c * 100) / m
                 fullPlayerLayout.visibility = View.VISIBLE
             }
         }
         findViewById<LinearLayout>(R.id.btnMinimizePlayer).setOnClickListener { fullPlayerLayout.visibility = View.GONE }
 
+        // Volume Control ONLY (Does not touch song position)
         seekBarVolume.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+            override fun onProgressChanged(sb: SeekBar?, percent: Int, fromUser: Boolean) {
+                if (fromUser) {
+                    val maxSys = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                    val targetSys = (percent * maxSys) / 100
+                    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, targetSys, 0)
+                    val volFloat = percent / 100.0f
+                    if (isOnlinePlaying) {
+                        webPlayer?.evaluateJavascript("var v=document.querySelector('video');if(v){v.muted=false;v.volume=$volFloat;}var p=document.getElementById('movie_player');if(p&&p.setVolume)p.setVolume($percent);", null)
+                    } else {
+                        mediaPlayer?.setVolume(volFloat, volFloat)
+                    }
+                }
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+
+        // Song Time SeekBar ONLY (Uses movie_player.seekTo for YouTube)
+        seekBarTime.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, sec: Int, fromUser: Boolean) {
                 if (fromUser && sb != null) {
-                    txtCurrentTime.text = String.format("%d:%02d", p / 60, p % 60)
-                    val rem = (sb.max - p).coerceAtLeast(0)
+                    txtCurrentTime.text = String.format("%d:%02d", sec / 60, sec % 60)
+                    val rem = (sb.max - sec).coerceAtLeast(0)
                     txtRemainingTime.text = String.format("-%d:%02d", rem / 60, rem % 60)
                 }
             }
             override fun onStartTrackingTouch(sb: SeekBar?) { isUserSeeking = true }
             override fun onStopTrackingTouch(sb: SeekBar?) {
-                isUserSeeking = false
                 val sec = sb?.progress ?: 0
-                if (isOnlinePlaying) webPlayer?.evaluateJavascript("var v=document.querySelector('video');if(v)v.currentTime=$sec;", null)
-                else mediaPlayer?.seekTo(sec * 1000)
+                if (isOnlinePlaying) {
+                    val jsSeek = "(function(){var p=document.getElementById('movie_player');if(p&&p.seekTo){p.seekTo($sec,true);}var v=document.querySelector('video');if(v){v.currentTime=$sec;v.play();}})();"
+                    webPlayer?.evaluateJavascript(jsSeek, null)
+                } else {
+                    mediaPlayer?.seekTo(sec * 1000)
+                }
+                uiHandler.postDelayed({ isUserSeeking = false }, 1200)
             }
         })
 
@@ -197,7 +229,7 @@ class MainActivity : Activity() {
                         val dur = (mediaPlayer?.duration ?: 0) / 1000
                         if (dur > 0) updateTimeUi(cur, dur)
                     } else if (isOnlinePlaying && isPlayingNow) {
-                        webPlayer?.evaluateJavascript("(function(){var v=document.querySelector('video');return v&&v.duration?Math.floor(v.currentTime)+':'+Math.floor(v.duration):'';})();") { res ->
+                        webPlayer?.evaluateJavascript("(function(){var p=document.getElementById('movie_player');if(p&&p.getCurrentTime&&p.getDuration){return Math.floor(p.getCurrentTime())+':'+Math.floor(p.getDuration());}var v=document.querySelector('video');return v&&v.duration?Math.floor(v.currentTime)+':'+Math.floor(v.duration):'';})();") { res ->
                             val clean = res?.replace("\"", "") ?: ""
                             if (clean.contains(":")) {
                                 val p = clean.split(":")
@@ -225,10 +257,10 @@ class MainActivity : Activity() {
         if (songList.isEmpty()) return
         if (isOnlinePlaying) {
             if (isPlayingNow) {
-                webPlayer?.evaluateJavascript("document.querySelectorAll('video').forEach(v => v.pause());", null)
+                webPlayer?.evaluateJavascript("var p=document.getElementById('movie_player');if(p&&p.pauseVideo)p.pauseVideo();document.querySelectorAll('video').forEach(v => v.pause());", null)
                 isPlayingNow = false; setPlayIcons(false)
             } else {
-                webPlayer?.evaluateJavascript("document.querySelectorAll('video').forEach(v => { v.muted=false; v.volume=1.0; v.play(); });", null)
+                webPlayer?.evaluateJavascript("var p=document.getElementById('movie_player');if(p&&p.playVideo)p.playVideo();document.querySelectorAll('video').forEach(v => { v.muted=false; v.play(); });", null)
                 isPlayingNow = true; setPlayIcons(true)
             }
         } else {
@@ -286,7 +318,7 @@ class MainActivity : Activity() {
                     super.onPageFinished(view, url)
                     if (url != null && url.contains("watch?v=")) {
                         val qRange = if (isHighQuality) "'hd720', 'hd1080'" else "'small', 'medium'"
-                        view?.evaluateJavascript("(function(){Object.defineProperty(document,'hidden',{get:function(){return false;}});Object.defineProperty(document,'visibilityState',{get:function(){return 'visible';}});document.addEventListener('visibilitychange',function(e){e.stopImmediatePropagation();},true);var a=0,t=setInterval(function(){a++;var p=document.getElementById('movie_player');if(p&&p.setPlaybackQualityRange)p.setPlaybackQualityRange($qRange);var v=document.querySelector('video');if(v){v.muted=false;v.volume=1.0;if(v.paused)v.play();}var u=document.querySelector('.ytp-unmute');if(u)u.click();if(a>30)clearInterval(t);},400);})();", null)
+                        view?.evaluateJavascript("(function(){Object.defineProperty(document,'hidden',{get:function(){return false;}});Object.defineProperty(document,'visibilityState',{get:function(){return 'visible';}});document.addEventListener('visibilitychange',function(e){e.stopImmediatePropagation();},true);var a=0,t=setInterval(function(){a++;var p=document.getElementById('movie_player');if(p&&p.setPlaybackQualityRange)p.setPlaybackQualityRange($qRange);var v=document.querySelector('video');if(v){v.muted=false;if(v.paused)v.play();}var u=document.querySelector('.ytp-unmute');if(u)u.click();if(a>30)clearInterval(t);},400);})();", null)
                     }
                 }
             }
