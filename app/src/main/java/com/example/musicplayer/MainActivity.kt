@@ -20,10 +20,12 @@ import android.provider.MediaStore
 import android.text.Editable
 import android.text.TextUtils
 import android.text.TextWatcher
-import android.view.Gravity
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.webkit.WebChromeClient
@@ -39,6 +41,7 @@ import java.net.URL
 import java.net.URLEncoder
 import java.util.Calendar
 import kotlin.concurrent.thread
+import kotlin.random.Random
 
 data class Song(
     val title: String,
@@ -100,8 +103,10 @@ class MainActivity : Activity() {
     private var isPlayingNow = false
     private var isUserSeeking = false
     private var currentIndex = 0
+    private var touchStartY = 0f
     private val uiHandler = Handler(Looper.getMainLooper())
     private var suggestRunnable: Runnable? = null
+    private val eqBars = ArrayList<View>()
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -139,6 +144,14 @@ class MainActivity : Activity() {
         btnFullPlayPause = findViewById(R.id.btnFullPlayPause)
         seekBarVolume = findViewById(R.id.seekBarVolume)
 
+        // Enable smooth marquee scrolling for long titles
+        currentSongTitle.ellipsize = TextUtils.TruncateAt.MARQUEE
+        currentSongTitle.isSelected = true
+        txtFullTitle.ellipsize = TextUtils.TruncateAt.MARQUEE
+        txtFullTitle.isSelected = true
+
+        setupMiniEqualizerBars()
+
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         findViewById<TextView>(R.id.txtGreeting).text = when {
             hour < 12 -> "Good morning"
@@ -153,7 +166,8 @@ class MainActivity : Activity() {
         setupSearchAndSuggestions()
         setupFullPlayerControls()
 
-        findViewById<LinearLayout>(R.id.btnHqToggle).setOnClickListener {
+        findViewById<LinearLayout>(R.id.btnHqToggle).setOnClickListener { v ->
+            animateBounce(v)
             isHighQuality = !isHighQuality
             prefs.edit().putBoolean("HQ_AUDIO", isHighQuality).apply()
             updateHqUi()
@@ -175,15 +189,16 @@ class MainActivity : Activity() {
         loadHomeDashboard()
         startProgressUpdater()
 
-        navHome.setOnClickListener { showHomeTab() }
-        navLibrary.setOnClickListener { showLibraryTab() }
+        navHome.setOnClickListener { animateBounce(it); showHomeTab() }
+        navLibrary.setOnClickListener { animateBounce(it); showLibraryTab() }
 
         songListView.setOnItemClickListener { _, _, pos, _ -> currentIndex = pos; playSong(currentIndex) }
-        btnPlayPause.setOnClickListener { togglePlayPause() }
-        btnFullPlayPause.setOnClickListener { togglePlayPause() }
-        findViewById<ImageButton>(R.id.btnNext).setOnClickListener { playNextSong() }
-        findViewById<ImageButton>(R.id.btnFullNext).setOnClickListener { playNextSong() }
+        btnPlayPause.setOnClickListener { animateBounce(it); togglePlayPause() }
+        btnFullPlayPause.setOnClickListener { animateBounce(it); togglePlayPause() }
+        findViewById<ImageButton>(R.id.btnNext).setOnClickListener { animateBounce(it); playNextSong() }
+        findViewById<ImageButton>(R.id.btnFullNext).setOnClickListener { animateBounce(it); playNextSong() }
         findViewById<ImageButton>(R.id.btnFullPrev).setOnClickListener {
+            animateBounce(it)
             if (songList.isNotEmpty()) {
                 currentIndex = if (currentIndex - 1 < 0) songList.size - 1 else currentIndex - 1
                 playSong(currentIndex)
@@ -191,8 +206,70 @@ class MainActivity : Activity() {
         }
     }
 
+    // Add 3 Dancing Equalizer Bars inside Mini-Player
+    private fun setupMiniEqualizerBars() {
+        val miniBar = findViewById<LinearLayout>(R.id.miniPlayerBar)
+        val dp = resources.displayMetrics.density
+        val eqContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.BOTTOM
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (20 * dp).toInt()).apply {
+                marginEnd = (8 * dp).toInt()
+            }
+        }
+        for (i in 0 until 3) {
+            val bar = View(this).apply {
+                setBackgroundColor(Color.parseColor("#FF7043"))
+                layoutParams = LinearLayout.LayoutParams((3 * dp).toInt(), (18 * dp).toInt()).apply {
+                    marginEnd = (2.5f * dp).toInt()
+                }
+                pivotY = 18 * dp
+                scaleY = 0.2f
+            }
+            eqBars.add(bar)
+            eqContainer.addView(bar)
+        }
+        // Insert right before Play/Pause button
+        miniBar.addView(eqContainer, 2)
+    }
+
+    private fun animateBounce(view: View) {
+        view.scaleX = 0.88f
+        view.scaleY = 0.88f
+        view.animate().scaleX(1f).scaleY(1f).setDuration(220).setInterpolator(OvershootInterpolator(2f)).start()
+    }
+
+    private fun animateAlbumArtState(isPlaying: Boolean) {
+        val targetScale = if (isPlaying) 1.0f else 0.90f
+        imgFullArt.animate().scaleX(targetScale).scaleY(targetScale).setDuration(300).setInterpolator(DecelerateInterpolator()).start()
+    }
+
+    private fun animateArtworkTransition() {
+        imgFullArt.alpha = 0.4f
+        imgFullArt.translationX = 60f
+        imgFullArt.animate().alpha(1f).translationX(0f).setDuration(280).setInterpolator(DecelerateInterpolator()).start()
+    }
+
+    private fun showFullPlayerAnimated() {
+        val m = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        seekBarVolume.max = 100
+        seekBarVolume.progress = (audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) * 100) / m
+        fullPlayerLayout.translationY = resources.displayMetrics.heightPixels.toFloat()
+        fullPlayerLayout.visibility = View.VISIBLE
+        fullPlayerLayout.animate().translationY(0f).setDuration(320).setInterpolator(DecelerateInterpolator()).start()
+    }
+
+    private fun hideFullPlayerAnimated() {
+        fullPlayerLayout.animate().translationY(resources.displayMetrics.heightPixels.toFloat()).setDuration(260)
+            .setInterpolator(DecelerateInterpolator()).withEndAction { fullPlayerLayout.visibility = View.GONE }.start()
+    }
+
     private fun showHomeTab() {
-        homeScrollView.visibility = View.VISIBLE
+        if (homeScrollView.visibility != View.VISIBLE) {
+            homeScrollView.alpha = 0f
+            homeScrollView.visibility = View.VISIBLE
+            homeScrollView.animate().alpha(1f).setDuration(220).start()
+        }
         listPageContainer.visibility = View.GONE
         navHome.setTextColor(Color.parseColor("#FF7043")); navHome.setTypeface(null, Typeface.BOLD)
         navLibrary.setTextColor(Color.parseColor("#CCCCCC")); navLibrary.setTypeface(null, Typeface.NORMAL)
@@ -201,7 +278,9 @@ class MainActivity : Activity() {
 
     private fun showLibraryTab() {
         homeScrollView.visibility = View.GONE
+        listPageContainer.alpha = 0f
         listPageContainer.visibility = View.VISIBLE
+        listPageContainer.animate().alpha(1f).setDuration(220).start()
         navLibrary.setTextColor(Color.parseColor("#FF7043")); navLibrary.setTypeface(null, Typeface.BOLD)
         navHome.setTextColor(Color.parseColor("#CCCCCC")); navHome.setTypeface(null, Typeface.NORMAL)
         checkPermissionAndLoadOffline()
@@ -212,82 +291,59 @@ class MainActivity : Activity() {
         val lastTaste = getSharedPreferences("MIHIX_PREFS", Context.MODE_PRIVATE).getString("LAST_TASTE", "") ?: ""
         val mixQuery = if (lastTaste.isNotEmpty()) "$lastTaste mix" else "Sinhala hit songs"
 
-        // Load Personalized Mixes
         fetchYouTubeList(mixQuery, 5) { mixes ->
             mixesContainer.removeAllViews()
             mixes.forEach { song ->
                 val row = LayoutInflater.from(this).inflate(R.layout.item_song, mixesContainer, false)
                 row.findViewById<TextView>(R.id.txtSongTitle).text = song.title
                 row.findViewById<TextView>(R.id.txtSongArtist).text = song.artist
-                val img = row.findViewById<ImageView>(R.id.imgSongArt)
-                loadOnlineThumb(song.thumbUrl, img)
+                loadOnlineThumb(song.thumbUrl, row.findViewById(R.id.imgSongArt))
                 row.setOnClickListener {
-                    songList = ArrayList(mixes)
-                    currentIndex = mixes.indexOf(song)
-                    playSong(currentIndex)
+                    animateBounce(it)
+                    songList = ArrayList(mixes); currentIndex = mixes.indexOf(song); playSong(currentIndex)
                 }
                 mixesContainer.addView(row)
             }
         }
 
-        // Load Trending & New Releases
         fetchYouTubeList("Trending Sinhala & English songs 2026", 10) { trending ->
             trendingContainer.removeAllViews()
-            trending.forEach { song ->
-                trendingContainer.addView(createHorizontalCard(song, trending))
-            }
+            trending.forEach { song -> trendingContainer.addView(createHorizontalCard(song, trending)) }
         }
     }
 
     private fun refreshRecentRow() {
         val recents = getRecentSongs()
-        if (recents.isEmpty()) {
-            recentSection.visibility = View.GONE
-            return
-        }
+        if (recents.isEmpty()) { recentSection.visibility = View.GONE; return }
         recentSection.visibility = View.VISIBLE
         recentContainer.removeAllViews()
-        recents.forEach { song ->
-            recentContainer.addView(createHorizontalCard(song, recents))
-        }
+        recents.forEach { song -> recentContainer.addView(createHorizontalCard(song, recents)) }
     }
 
     private fun createHorizontalCard(song: Song, queue: List<Song>): View {
         val dp = resources.displayMetrics.density
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams((145 * dp).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                marginEnd = (12 * dp).toInt()
-            }
+            layoutParams = LinearLayout.LayoutParams((145 * dp).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = (12 * dp).toInt() }
         }
         val img = ImageView(this).apply {
             layoutParams = LinearLayout.LayoutParams((145 * dp).toInt(), (145 * dp).toInt())
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            setBackgroundColor(Color.parseColor("#222222"))
+            scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(Color.parseColor("#222222"))
         }
         loadOnlineThumb(song.thumbUrl, img)
 
         val title = TextView(this).apply {
-            text = song.title
-            setTextColor(Color.WHITE)
-            textSize = 13f
-            setTypeface(null, Typeface.BOLD)
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            setPadding(0, (6 * dp).toInt(), 0, 0)
+            text = song.title; setTextColor(Color.WHITE); textSize = 13f; setTypeface(null, Typeface.BOLD)
+            maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(0, (6 * dp).toInt(), 0, 0)
         }
         val artist = TextView(this).apply {
-            text = song.artist
-            setTextColor(Color.parseColor("#AAAAAA"))
-            textSize = 11f
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
+            text = song.artist; setTextColor(Color.parseColor("#AAAAAA")); textSize = 11f
+            maxLines = 1; ellipsize = TextUtils.TruncateAt.END
         }
         card.addView(img); card.addView(title); card.addView(artist)
         card.setOnClickListener {
-            songList = ArrayList(queue)
-            currentIndex = queue.indexOf(song).coerceAtLeast(0)
-            playSong(currentIndex)
+            animateBounce(it)
+            songList = ArrayList(queue); currentIndex = queue.indexOf(song).coerceAtLeast(0); playSong(currentIndex)
         }
         return card
     }
@@ -307,20 +363,35 @@ class MainActivity : Activity() {
         }
     }
 
+    @SuppressLint("ClickableViewAccessibility")
     private fun setupFullPlayerControls() {
         seekBarVolume.max = 100
         val initMax = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
         seekBarVolume.progress = (audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) * 100) / initMax
 
         findViewById<LinearLayout>(R.id.miniPlayerBar).setOnClickListener {
-            if (songList.isNotEmpty()) {
-                val m = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-                seekBarVolume.max = 100
-                seekBarVolume.progress = (audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) * 100) / m
-                fullPlayerLayout.visibility = View.VISIBLE
+            if (songList.isNotEmpty()) showFullPlayerAnimated()
+        }
+        findViewById<LinearLayout>(R.id.btnMinimizePlayer).setOnClickListener { hideFullPlayerAnimated() }
+
+        // Interactive Swipe-Down Gesture on Cover Art to Minimize Player
+        imgFullArt.setOnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> { touchStartY = event.rawY; true }
+                MotionEvent.ACTION_MOVE -> {
+                    val dy = (event.rawY - touchStartY).coerceAtLeast(0f)
+                    fullPlayerLayout.translationY = dy
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    val dy = event.rawY - touchStartY
+                    if (dy > 220f) hideFullPlayerAnimated()
+                    else fullPlayerLayout.animate().translationY(0f).setDuration(200).start()
+                    true
+                }
+                else -> false
             }
         }
-        findViewById<LinearLayout>(R.id.btnMinimizePlayer).setOnClickListener { fullPlayerLayout.visibility = View.GONE }
 
         seekBarVolume.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, percent: Int, fromUser: Boolean) {
@@ -359,7 +430,10 @@ class MainActivity : Activity() {
     private fun setupSearchAndSuggestions() {
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
         findViewById<TextView>(R.id.btnOpenSearch).setOnClickListener {
+            animateBounce(it)
+            searchBarContainer.alpha = 0f
             searchBarContainer.visibility = View.VISIBLE
+            searchBarContainer.animate().alpha(1f).setDuration(220).start()
             edtSearch.requestFocus()
             imm.showSoftInput(edtSearch, InputMethodManager.SHOW_IMPLICIT)
         }
@@ -370,20 +444,12 @@ class MainActivity : Activity() {
         }
         findViewById<TextView>(R.id.btnSearch).setOnClickListener {
             val q = edtSearch.text.toString().trim()
-            if (q.isNotEmpty()) {
-                suggestionListView.visibility = View.GONE
-                imm.hideSoftInputFromWindow(edtSearch.windowToken, 0)
-                searchYouTubeDirect(q)
-            }
+            if (q.isNotEmpty()) { suggestionListView.visibility = View.GONE; imm.hideSoftInputFromWindow(edtSearch.windowToken, 0); searchYouTubeDirect(q) }
         }
         edtSearch.setOnEditorActionListener { _, id, _ ->
             if (id == EditorInfo.IME_ACTION_SEARCH) {
                 val q = edtSearch.text.toString().trim()
-                if (q.isNotEmpty()) {
-                    suggestionListView.visibility = View.GONE
-                    imm.hideSoftInputFromWindow(edtSearch.windowToken, 0)
-                    searchYouTubeDirect(q)
-                }
+                if (q.isNotEmpty()) { suggestionListView.visibility = View.GONE; imm.hideSoftInputFromWindow(edtSearch.windowToken, 0); searchYouTubeDirect(q) }
                 true
             } else false
         }
@@ -400,10 +466,8 @@ class MainActivity : Activity() {
         })
         suggestionListView.setOnItemClickListener { _, _, pos, _ ->
             val picked = suggestionList[pos]
-            edtSearch.setText(picked)
-            suggestionListView.visibility = View.GONE
-            imm.hideSoftInputFromWindow(edtSearch.windowToken, 0)
-            searchYouTubeDirect(picked)
+            edtSearch.setText(picked); suggestionListView.visibility = View.GONE
+            imm.hideSoftInputFromWindow(edtSearch.windowToken, 0); searchYouTubeDirect(picked)
         }
     }
 
@@ -411,9 +475,7 @@ class MainActivity : Activity() {
         thread {
             try {
                 val encoded = URLEncoder.encode(query, "UTF-8")
-                val conn = (URL("https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&q=$encoded").openConnection() as HttpURLConnection).apply {
-                    setRequestProperty("User-Agent", "Mozilla/5.0")
-                }
+                val conn = (URL("https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&q=$encoded").openConnection() as HttpURLConnection).apply { setRequestProperty("User-Agent", "Mozilla/5.0") }
                 val arr = JSONArray(conn.inputStream.bufferedReader().readText()).getJSONArray(1)
                 val items = ArrayList<String>()
                 for (i in 0 until arr.length().coerceAtMost(6)) items.add(arr.getString(i))
@@ -425,9 +487,7 @@ class MainActivity : Activity() {
                             override fun getItem(p: Int) = suggestionList[p]
                             override fun getItemId(p: Int) = p.toLong()
                             override fun getView(p: Int, cv: View?, parent: ViewGroup): View {
-                                return TextView(this@MainActivity).apply {
-                                    text = "🔍  ${suggestionList[p]}"; setTextColor(Color.WHITE); textSize = 14f; setPadding(36, 24, 36, 24)
-                                }
+                                return TextView(this@MainActivity).apply { text = "🔍  ${suggestionList[p]}"; setTextColor(Color.WHITE); textSize = 14f; setPadding(36, 24, 36, 24) }
                             }
                         }
                         suggestionListView.visibility = View.VISIBLE
@@ -440,25 +500,30 @@ class MainActivity : Activity() {
     private fun startProgressUpdater() {
         uiHandler.postDelayed(object : Runnable {
             override fun run() {
+                val activePlaying = (!isOnlinePlaying && mediaPlayer?.isPlaying == true) || (isOnlinePlaying && isPlayingNow)
+                // Animate dancing equalizer bars
+                eqBars.forEach { bar ->
+                    val target = if (activePlaying) (0.25f + Random.nextFloat() * 0.75f) else 0.15f
+                    bar.animate().scaleY(target).setDuration(350).start()
+                }
+
                 if (!isUserSeeking) {
                     if (!isOnlinePlaying && mediaPlayer?.isPlaying == true) {
-                        val cur = (mediaPlayer?.currentPosition ?: 0) / 1000
-                        val dur = (mediaPlayer?.duration ?: 0) / 1000
+                        val cur = (mediaPlayer?.currentPosition ?: 0) / 1000; val dur = (mediaPlayer?.duration ?: 0) / 1000
                         if (dur > 0) updateTimeUi(cur, dur)
                     } else if (isOnlinePlaying && isPlayingNow) {
                         webPlayer?.evaluateJavascript("(function(){var p=document.getElementById('movie_player');if(p&&p.getCurrentTime&&p.getDuration){return Math.floor(p.getCurrentTime())+':'+Math.floor(p.getDuration());}var v=document.querySelector('video');return v&&v.duration?Math.floor(v.currentTime)+':'+Math.floor(v.duration):'';})();") { res ->
                             val clean = res?.replace("\"", "") ?: ""
                             if (clean.contains(":")) {
-                                val p = clean.split(":")
-                                val cur = p[0].toIntOrNull() ?: 0; val dur = p[1].toIntOrNull() ?: 0
+                                val p = clean.split(":"); val cur = p[0].toIntOrNull() ?: 0; val dur = p[1].toIntOrNull() ?: 0
                                 if (dur > 0) updateTimeUi(cur, dur)
                             }
                         }
                     }
                 }
-                uiHandler.postDelayed(this, 1000)
+                uiHandler.postDelayed(this, 450)
             }
-        }, 1000)
+        }, 450)
     }
 
     private fun updateTimeUi(cur: Int, dur: Int) {
@@ -488,6 +553,7 @@ class MainActivity : Activity() {
     private fun setPlayIcons(playing: Boolean) {
         val icon = if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
         btnPlayPause.setImageResource(icon); btnFullPlayPause.setImageResource(icon)
+        animateAlbumArtState(playing)
     }
 
     private fun playNextSong() {
@@ -495,7 +561,7 @@ class MainActivity : Activity() {
     }
 
     override fun onBackPressed() {
-        if (fullPlayerLayout.visibility == View.VISIBLE) fullPlayerLayout.visibility = View.GONE
+        if (fullPlayerLayout.visibility == View.VISIBLE) hideFullPlayerAnimated()
         else if (searchBarContainer.visibility == View.VISIBLE) { searchBarContainer.visibility = View.GONE; suggestionListView.visibility = View.GONE }
         else if (listPageContainer.visibility == View.VISIBLE) showHomeTab()
         else super.onBackPressed()
@@ -601,6 +667,8 @@ class MainActivity : Activity() {
         currentSongTitle.text = song.title; currentSongArtist.text = song.artist
         txtFullTitle.text = song.title; txtFullArtist.text = song.artist
         seekBarTime.progress = 0; txtCurrentTime.text = "0:00"; txtRemainingTime.text = "-0:00"
+        animateArtworkTransition()
+
         val intent = Intent(this, MusicService::class.java).putExtra("TITLE", song.title).putExtra("ARTIST", song.artist)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
 
@@ -610,12 +678,16 @@ class MainActivity : Activity() {
             setPlayIcons(true)
             val art = getLocalAlbumArt(song)
             imgMiniArt.setImageBitmap(art); imgFullArt.setImageBitmap(art)
+            animateAmbientBackground(fullPlayerLayout, art)
             if (art == null) { imgMiniArt.setImageResource(android.R.drawable.ic_media_play); imgFullArt.setImageResource(android.R.drawable.ic_media_play) }
         } else {
             saveRecentSong(song)
             if (homeScrollView.visibility == View.VISIBLE) refreshRecentRow()
             isOnlinePlaying = true; isPlayingNow = true; loudnessEnhancer?.release(); equalizer?.release(); mediaPlayer?.release(); mediaPlayer = null
-            loadOnlineThumb(song.thumbUrl, imgMiniArt); loadOnlineThumb(song.thumbUrl, imgFullArt)
+            loadOnlineThumb(song.thumbUrl, imgMiniArt)
+            loadOnlineThumb(song.thumbUrl, imgFullArt) { bmp ->
+                animateAmbientBackground(fullPlayerLayout, bmp)
+            }
             setPlayIcons(true); webPlayer?.loadUrl("https://m.youtube.com/watch?v=${song.pathOrId}")
         }
     }
