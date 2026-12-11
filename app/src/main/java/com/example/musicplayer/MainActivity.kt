@@ -64,6 +64,7 @@ class MainActivity : Activity() {
     private lateinit var txtFullArtist: TextView
     private lateinit var btnHeartSong: TextView
     private lateinit var btnAddToPlaylist: TextView
+    private lateinit var btnAutoPlayToggle: TextView
     private lateinit var seekBarTime: SeekBar
     private lateinit var txtCurrentTime: TextView
     private lateinit var txtRemainingTime: TextView
@@ -79,10 +80,14 @@ class MainActivity : Activity() {
     private lateinit var uiOverlays: UiOverlays
 
     private var isHighQuality = true
+    private var isAutoPlayEnabled = true
     private var isOnlinePlaying = false
     private var isPlayingNow = false
     private var isUserSeeking = false
     private var isLoadingMoreFeed = false
+    private var isPlayingFromPlaylist = false
+    private var isFetchingAutoQueue = false
+    private var isTriggeringNext = false
     private var infinitePageIndex = 0
     private var currentIndex = 0
     private var currentActiveSong: Song? = null
@@ -135,6 +140,7 @@ class MainActivity : Activity() {
         fullPlayerLayout = findViewById(R.id.fullPlayerLayout); imgFullArt = findViewById(R.id.imgFullArt)
         txtFullTitle = findViewById(R.id.txtFullTitle); txtFullArtist = findViewById(R.id.txtFullArtist)
         btnHeartSong = findViewById(R.id.btnHeartSong); btnAddToPlaylist = findViewById(R.id.btnAddToPlaylist)
+        btnAutoPlayToggle = findViewById(R.id.btnAutoPlayToggle)
         seekBarTime = findViewById(R.id.seekBarTime); txtCurrentTime = findViewById(R.id.txtCurrentTime)
         txtRemainingTime = findViewById(R.id.txtRemainingTime); btnFullPlayPause = findViewById(R.id.btnFullPlayPause)
         seekBarVolume = findViewById(R.id.seekBarVolume)
@@ -148,6 +154,16 @@ class MainActivity : Activity() {
 
         val prefs = getSharedPreferences("MIHIX_PREFS", Context.MODE_PRIVATE)
         isHighQuality = prefs.getBoolean("HQ_AUDIO", true); updateHqUi()
+        isAutoPlayEnabled = prefs.getBoolean("AUTO_PLAY", true); updateAutoPlayUi()
+
+        btnAutoPlayToggle.setOnClickListener {
+            bounce(it)
+            isAutoPlayEnabled = !isAutoPlayEnabled
+            prefs.edit().putBoolean("AUTO_PLAY", isAutoPlayEnabled).apply()
+            updateAutoPlayUi()
+            if (isAutoPlayEnabled) currentActiveSong?.let { s -> if (!isPlayingFromPlaylist) fillSmartAutoQueue(s) }
+            Toast.makeText(this, if (isAutoPlayEnabled) "Autoplay Next ON 🔁" else "Autoplay Next OFF", Toast.LENGTH_SHORT).show()
+        }
 
         setupSearch(); setupPlayerControls(); setupFavoritesAndPlaylists(); setupInfiniteScroll()
         findViewById<LinearLayout>(R.id.btnHqToggle).setOnClickListener { v ->
@@ -165,17 +181,50 @@ class MainActivity : Activity() {
         setupWebPlayer(); loadDashboard(); startProgressLoop()
         navHome.setOnClickListener { bounce(it); showHome() }
         navLibrary.setOnClickListener { bounce(it); showLibrary() }
-        songListView.setOnItemClickListener { _, _, pos, _ -> currentIndex = pos; playSong(currentIndex) }
+        songListView.setOnItemClickListener { _, _, pos, _ ->
+            isPlayingFromPlaylist = (activePlaylistName != null)
+            currentIndex = pos
+            playSong(currentIndex)
+        }
         btnPlayPause.setOnClickListener { bounce(it); togglePlay() }
         btnFullPlayPause.setOnClickListener { bounce(it); togglePlay() }
-        findViewById<ImageButton>(R.id.btnNext).setOnClickListener { bounce(it); playNext() }
-        findViewById<ImageButton>(R.id.btnFullNext).setOnClickListener { bounce(it); playNext() }
+        findViewById<ImageButton>(R.id.btnNext).setOnClickListener { bounce(it); playNext(manual = true) }
+        findViewById<ImageButton>(R.id.btnFullNext).setOnClickListener { bounce(it); playNext(manual = true) }
         findViewById<ImageButton>(R.id.btnFullPrev).setOnClickListener {
             bounce(it); if (songList.isNotEmpty()) { currentIndex = if (currentIndex - 1 < 0) songList.size - 1 else currentIndex - 1; playSong(currentIndex) }
         }
     }
 
-    // ❤️ HEART FAVOURITES & CUSTOM PLAYLISTS
+    private fun updateAutoPlayUi() {
+        btnAutoPlayToggle.text = if (isAutoPlayEnabled) "🔁 Auto ON" else "🔁 Auto OFF"
+        btnAutoPlayToggle.setTextColor(Color.parseColor(if (isAutoPlayEnabled) "#FF7043" else "#888888"))
+    }
+
+    // 📻 SMART AUTOPLAY QUEUE
+    private fun fillSmartAutoQueue(seedSong: Song) {
+        if (!isAutoPlayEnabled || isPlayingFromPlaylist || isFetchingAutoQueue || !seedSong.isOnline) return
+        if (currentIndex < songList.size - 2) return
+
+        isFetchingAutoQueue = true
+        val existingIds = songList.map { it.pathOrId }.toHashSet()
+
+        val personalPool = (getRecentSongs() + getLikedSongs())
+            .filter { it.isOnline && !existingIds.contains(it.pathOrId) }
+            .distinctBy { it.pathOrId }
+            .shuffled()
+            .take(3)
+
+        personalPool.forEach { songList.add(it); existingIds.add(it.pathOrId) }
+
+        val query = "${seedSong.artist} ${seedSong.title.take(18)} mix"
+        fetchSongs(query, 8) { related ->
+            isFetchingAutoQueue = false
+            related.forEach { s ->
+                if (!existingIds.contains(s.pathOrId)) { songList.add(s); existingIds.add(s.pathOrId) }
+            }
+        }
+    }
+
     private fun setupFavoritesAndPlaylists() {
         btnHeartSong.setOnClickListener {
             bounce(it)
@@ -253,26 +302,22 @@ class MainActivity : Activity() {
 
         val likedCount = getLikedSongs().size
         addChip("📱 Local Files", activePlaylistName == null && txtSectionTitle.text == "My Local Library") {
-            activePlaylistName = null; btnDeletePlaylist.visibility = View.GONE
+            activePlaylistName = null; isPlayingFromPlaylist = false; btnDeletePlaylist.visibility = View.GONE
             showLibrary()
         }
 
         addChip("❤️ Liked ($likedCount)", activePlaylistName == "__LIKED__") {
-            activePlaylistName = "__LIKED__"; btnDeletePlaylist.visibility = View.GONE
+            activePlaylistName = "__LIKED__"; isPlayingFromPlaylist = true; btnDeletePlaylist.visibility = View.GONE
             txtSectionTitle.text = "❤️ Liked Songs ($likedCount)"
-            songList = getLikedSongs()
-            updateList()
-            renderLibraryPlaylistsStrip()
+            songList = getLikedSongs(); updateList(); renderLibraryPlaylistsStrip()
         }
 
         getAllPlaylistNames().forEach { plName ->
             val count = getPlaylistSongs(plName).size
             addChip("🎵 $plName ($count)", activePlaylistName == plName) {
-                activePlaylistName = plName; btnDeletePlaylist.visibility = View.VISIBLE
+                activePlaylistName = plName; isPlayingFromPlaylist = true; btnDeletePlaylist.visibility = View.VISIBLE
                 txtSectionTitle.text = "📂 $plName ($count)"
-                songList = getPlaylistSongs(plName)
-                updateList()
-                renderLibraryPlaylistsStrip()
+                songList = getPlaylistSongs(plName); updateList(); renderLibraryPlaylistsStrip()
             }
         }
 
@@ -334,7 +379,7 @@ class MainActivity : Activity() {
             val r = LayoutInflater.from(this).inflate(R.layout.item_song, mixesContainer, false)
             r.findViewById<TextView>(R.id.txtSongTitle).text = s.title; r.findViewById<TextView>(R.id.txtSongArtist).text = s.artist
             loadOnlineThumb(s.thumbUrl, r.findViewById(R.id.imgSongArt), false)
-            r.setOnClickListener { bounce(it); songList = ArrayList(list); currentIndex = list.indexOf(s); playSong(currentIndex) }
+            r.setOnClickListener { bounce(it); isPlayingFromPlaylist = false; songList = ArrayList(list); currentIndex = list.indexOf(s); playSong(currentIndex) }
             mixesContainer.addView(r)
         }
     }
@@ -357,7 +402,7 @@ class MainActivity : Activity() {
             val t = TextView(context).apply { text = s.title; setTextColor(Color.WHITE); textSize = 13f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(0, (6 * dp).toInt(), 0, 0) }
             val a = TextView(context).apply { text = s.artist; setTextColor(Color.parseColor("#AAAAAA")); textSize = 11f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
             addView(img); addView(t); addView(a)
-            setOnClickListener { bounce(it); songList = ArrayList(q); currentIndex = q.indexOf(s).coerceAtLeast(0); playSong(currentIndex) }
+            setOnClickListener { bounce(it); isPlayingFromPlaylist = false; songList = ArrayList(q); currentIndex = q.indexOf(s).coerceAtLeast(0); playSong(currentIndex) }
         }
     }
 
@@ -429,7 +474,6 @@ class MainActivity : Activity() {
         })
     }
 
-    // 🔍 RICH SEARCH WITH SMALL THUMBNAIL + MODERN FONT SUGGESTIONS
     private fun setupSearch() {
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
         findViewById<ImageButton>(R.id.btnOpenSearch).setOnClickListener { bounce(it); searchBarContainer.visibility = View.VISIBLE; edtSearch.requestFocus(); imm.showSoftInput(edtSearch, InputMethodManager.SHOW_IMPLICIT) }
@@ -446,9 +490,9 @@ class MainActivity : Activity() {
             override fun afterTextChanged(s: Editable?) {}
         })
         suggestionListView.setOnItemClickListener { _, _, pos, _ ->
-            val picked = suggestionSongs[pos]
             suggestionListView.visibility = View.GONE
             imm.hideSoftInputFromWindow(edtSearch.windowToken, 0)
+            isPlayingFromPlaylist = false
             songList = ArrayList(suggestionSongs)
             currentIndex = pos
             playSong(currentIndex)
@@ -511,9 +555,17 @@ class MainActivity : Activity() {
                         val c = (mediaPlayer?.currentPosition ?: 0) / 1000; val d = (mediaPlayer?.duration ?: 0) / 1000
                         if (d > 0) { seekBarTime.max = d; seekBarTime.progress = c; txtCurrentTime.text = String.format("%d:%02d", c / 60, c % 60); val r = (d - c).coerceAtLeast(0); txtRemainingTime.text = String.format("-%d:%02d", r / 60, r % 60) }
                     } else if (isOnlinePlaying && isPlayingNow) {
-                        webPlayer?.evaluateJavascript("try{(function(){var p=document.getElementById('movie_player');if(p&&p.getCurrentTime&&p.getDuration){return Math.floor(p.getCurrentTime())+':'+Math.floor(p.getDuration());}var v=document.querySelector('video');return v&&v.duration?Math.floor(v.currentTime)+':'+Math.floor(v.duration):'';})();}catch(e){'';}") { res ->
+                        webPlayer?.evaluateJavascript("try{(function(){var p=document.getElementById('movie_player');if(p&&p.getCurrentTime&&p.getDuration){var ct=p.getCurrentTime(),du=p.getDuration(),st=p.getPlayerState?p.getPlayerState():1;return Math.floor(ct)+':'+Math.floor(du)+':'+(st===0||(du>5 && ct>=du-1.2)?'END':'PLAY');}var v=document.querySelector('video');return v&&v.duration?Math.floor(v.currentTime)+':'+Math.floor(v.duration)+':'+(v.ended?'END':'PLAY'):'';})();}catch(e){'';}") { res ->
                             val clean = res?.replace("\"", "") ?: ""
-                            if (clean.contains(":")) { val p = clean.split(":"); val c = p[0].toIntOrNull() ?: 0; val d = p[1].toIntOrNull() ?: 0; if (d > 0) { seekBarTime.max = d; seekBarTime.progress = c; txtCurrentTime.text = String.format("%d:%02d", c / 60, c % 60); val r = (d - c).coerceAtLeast(0); txtRemainingTime.text = String.format("-%d:%02d", r / 60, r % 60) } }
+                            if (clean.contains(":")) {
+                                val p = clean.split(":"); val c = p[0].toIntOrNull() ?: 0; val d = p[1].toIntOrNull() ?: 0
+                                val state = p.getOrElse(2) { "PLAY" }
+                                if (d > 0) { seekBarTime.max = d; seekBarTime.progress = c; txtCurrentTime.text = String.format("%d:%02d", c / 60, c % 60); val r = (d - c).coerceAtLeast(0); txtRemainingTime.text = String.format("-%d:%02d", r / 60, r % 60) }
+                                if (state == "END" && !isTriggeringNext) {
+                                    isTriggeringNext = true
+                                    playNext(manual = false)
+                                }
+                            }
                         }
                     }
                 }
@@ -538,7 +590,27 @@ class MainActivity : Activity() {
         imgFullArt.animate().scaleX(if (p) 1f else 0.9f).scaleY(if (p) 1f else 0.9f).setDuration(250).start()
     }
 
-    private fun playNext() { if (songList.isNotEmpty()) { currentIndex = (currentIndex + 1) % songList.size; playSong(currentIndex) } }
+    private fun playNext(manual: Boolean = true) {
+        if (songList.isEmpty()) return
+        // If song ended naturally (not manual Next button) and Autoplay is OFF, stop playback
+        if (!manual && !isAutoPlayEnabled) {
+            isPlayingNow = false
+            isTriggeringNext = false
+            setPlayIcons(false)
+            return
+        }
+
+        if (currentIndex + 1 < songList.size) {
+            currentIndex++
+            playSong(currentIndex)
+        } else if (isPlayingFromPlaylist) {
+            currentIndex = 0
+            playSong(currentIndex)
+        } else {
+            isTriggeringNext = false
+            currentActiveSong?.let { fillSmartAutoQueue(it) }
+        }
+    }
 
     private fun showHome() {
         homeScrollView.visibility = View.VISIBLE; listPageContainer.visibility = View.GONE
@@ -571,7 +643,7 @@ class MainActivity : Activity() {
 
     private fun doSearch(q: String) {
         homeScrollView.visibility = View.GONE; listPageContainer.visibility = View.VISIBLE; txtSectionTitle.text = "Results: $q"
-        btnDeletePlaylist.visibility = View.GONE
+        activePlaylistName = null; isPlayingFromPlaylist = false; btnDeletePlaylist.visibility = View.GONE
         loadingBar.visibility = View.VISIBLE; songList.clear(); updateList()
         fetchSongs("$q song", 25) { loadingBar.visibility = View.GONE; songList.clear(); songList.addAll(it); updateList() }
     }
@@ -611,15 +683,18 @@ class MainActivity : Activity() {
     }
 
     private fun playSong(idx: Int) {
+        isTriggeringNext = false
         val s = songList[idx]; currentActiveSong = s
         currentSongTitle.text = s.title; currentSongArtist.text = s.artist; txtFullTitle.text = s.title; txtFullArtist.text = s.artist
         btnHeartSong.text = if (isSongLiked(s)) "❤️" else "🤍"
         seekBarTime.progress = 0; txtCurrentTime.text = "0:00"; txtRemainingTime.text = "-0:00"
         try { val i = Intent(this, MusicService::class.java).putExtra("TITLE", s.title).putExtra("ARTIST", s.artist); if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i) } catch (_: Throwable) {}
 
+        if (isAutoPlayEnabled && !isPlayingFromPlaylist) fillSmartAutoQueue(s)
+
         if (!s.isOnline) {
             isOnlinePlaying = false; webPlayer?.loadUrl("about:blank"); mediaPlayer?.release()
-            mediaPlayer = MediaPlayer().apply { setDataSource(s.pathOrId); prepare(); start(); fxManager.applyToOffline(this); setOnCompletionListener { playNext() } }
+            mediaPlayer = MediaPlayer().apply { setDataSource(s.pathOrId); prepare(); start(); fxManager.applyToOffline(this); setOnCompletionListener { playNext(manual = false) } }
             setPlayIcons(true); val art = getLocalAlbumArt(s); imgMiniArt.setImageBitmap(art); imgFullArt.setImageBitmap(art); animateAmbientBackground(fullPlayerLayout, art)
         } else {
             saveRecentSong(s); if (homeScrollView.visibility == View.VISIBLE) refreshRecent()
