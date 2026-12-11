@@ -89,7 +89,7 @@
                 <LinearLayout android:id="@+id/trendingContainer" android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" />
             </HorizontalScrollView>
 
-             <!-- Infinite Vertical Discover Feed Below Trending -->
+            <!-- Infinite Vertical Discover Feed Below Trending -->
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="More songs &amp; playlists  ›" android:textColor="#FFFFFF" android:textSize="20sp" android:textStyle="bold" android:layout_marginBottom="10dp" />
             <LinearLayout android:id="@+id/infiniteFeedContainer" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" />
 
@@ -233,7 +233,19 @@
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginBottom="4dp">
                     <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Bass boost" android:textColor="#FFFFFF" android:textSize="14sp" />
                     <TextView android:id="@+id/valBass" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="+0 dB" android:textColor="#FF7043" android:textSize="13sp" />
-               </LinearLayout>
+                </LinearLayout>
+                <SeekBar android:id="@+id/sbBass" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="100" android:progress="0" android:progressTint="#FF7043" android:thumbTint="#FFFFFF" android:layout_marginBottom="14dp" />
+
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginBottom="4dp">
+                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Drive / Loudness" android:textColor="#FFFFFF" android:textSize="14sp" />
+                    <TextView android:id="@+id/valDrive" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="0%" android:textColor="#FF7043" android:textSize="13sp" />
+                </LinearLayout>
+                <SeekBar android:id="@+id/sbDrive" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="100" android:progress="0" android:progressTint="#FF7043" android:thumbTint="#FFFFFF" android:layout_marginBottom="14dp" />
+
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginBottom="4dp">
+                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="8D Speed of turn" android:textColor="#FFFFFF" android:textSize="14sp" />
+                    <TextView android:id="@+id/val8DSpeed" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="10 s" android:textColor="#FF7043" android:textSize="13sp" />
+                </LinearLayout>
                 <SeekBar android:id="@+id/sb8DSpeed" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="18" android:progress="8" android:progressTint="#FF7043" android:thumbTint="#FFFFFF" />
             </LinearLayout>
         </ScrollView>
