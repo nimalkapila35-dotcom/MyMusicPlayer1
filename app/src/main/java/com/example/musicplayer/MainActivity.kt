@@ -38,6 +38,7 @@ class MainActivity : Activity() {
 
     private lateinit var homeScrollView: ScrollView
     private lateinit var listPageContainer: LinearLayout
+    private lateinit var tvPageContainer: LinearLayout
     private lateinit var recentSection: LinearLayout
     private lateinit var recentContainer: LinearLayout
     private lateinit var mixesContainer: LinearLayout
@@ -62,6 +63,7 @@ class MainActivity : Activity() {
     private lateinit var txtHqLabel: TextView
     private lateinit var navHome: TextView
     private lateinit var navLibrary: TextView
+    private lateinit var navLiveTv: TextView
     private lateinit var fullPlayerLayout: LinearLayout
     private lateinit var imgFullArt: ImageView
     private lateinit var txtFullTitle: TextView
@@ -87,6 +89,7 @@ class MainActivity : Activity() {
     private lateinit var audioManager: AudioManager
     private lateinit var fxManager: SoundEffectsManager
     private lateinit var uiOverlays: UiOverlays
+    private lateinit var liveTvManager: LiveTvManager
 
     private var isHighQuality = true
     private var isAutoPlayEnabled = true
@@ -128,14 +131,15 @@ class MainActivity : Activity() {
         uiOverlays = UiOverlays(this, fxManager, {
             try { if (!isOnlinePlaying && mediaPlayer != null) fxManager.applyToOffline(mediaPlayer!!) else if (isOnlinePlaying) fxManager.applyToOnline(webPlayer) } catch (_: Throwable) {}
         }, {
-            try { mediaPlayer?.pause() } catch (_: Throwable) {}
-            webPlayer?.evaluateJavascript("try{var p=document.getElementById('movie_player');if(p&&p.pauseVideo)p.pauseVideo();document.querySelectorAll('video').forEach(v=>v.pause());}catch(e){}", null)
-            isPlayingNow = false; setPlayIcons(false)
+            pauseAllMusic()
             try { stopService(Intent(this, MusicService::class.java)) } catch (_: Throwable) {}
             moveTaskToBack(true)
         })
 
+        liveTvManager = LiveTvManager(this) { pauseAllMusic() }
+
         homeScrollView = findViewById(R.id.homeScrollView); listPageContainer = findViewById(R.id.listPageContainer)
+        tvPageContainer = findViewById(R.id.tvPageContainer)
         recentSection = findViewById(R.id.recentSection); recentContainer = findViewById(R.id.recentContainer)
         mixesContainer = findViewById(R.id.mixesContainer)
         vibePlaylistsContainer = findViewById(R.id.vibePlaylistsContainer); txtVibePlaylistsHeader = findViewById(R.id.txtVibePlaylistsHeader)
@@ -148,7 +152,7 @@ class MainActivity : Activity() {
         imgMiniArt = findViewById(R.id.imgMiniArt); btnPlayPause = findViewById(R.id.btnPlayPause)
         edtSearch = findViewById(R.id.edtSearch); loadingBar = findViewById(R.id.loadingBar)
         txtHqDot = findViewById(R.id.txtHqDot); txtHqLabel = findViewById(R.id.txtHqLabel)
-        navHome = findViewById(R.id.navHome); navLibrary = findViewById(R.id.navLibrary)
+        navHome = findViewById(R.id.navHome); navLibrary = findViewById(R.id.navLibrary); navLiveTv = findViewById(R.id.navLiveTv)
         fullPlayerLayout = findViewById(R.id.fullPlayerLayout); imgFullArt = findViewById(R.id.imgFullArt)
         txtFullTitle = findViewById(R.id.txtFullTitle); txtFullArtist = findViewById(R.id.txtFullArtist)
         btnHeartSong = findViewById(R.id.btnHeartSong); btnAddToPlaylist = findViewById(R.id.btnAddToPlaylist)
@@ -159,7 +163,7 @@ class MainActivity : Activity() {
 
         currentSongTitle.ellipsize = TextUtils.TruncateAt.MARQUEE; currentSongTitle.isSelected = true
         txtFullTitle.ellipsize = TextUtils.TruncateAt.MARQUEE; txtFullTitle.isSelected = true
-        setupEqBars(); uiOverlays.initAll()
+        setupEqBars(); uiOverlays.initAll(); liveTvManager.init()
 
         val h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         findViewById<TextView>(R.id.txtGreeting).text = when { h < 12 -> "Good morning"; h < 17 -> "Good afternoon"; else -> "Good evening" }
@@ -193,6 +197,7 @@ class MainActivity : Activity() {
         setupWebPlayer(); loadDashboard(); startProgressLoop()
         navHome.setOnClickListener { bounce(it); showHome() }
         navLibrary.setOnClickListener { bounce(it); showLibrary() }
+        navLiveTv.setOnClickListener { bounce(it); showLiveTv() }
         songListView.setOnItemClickListener { _, _, pos, _ ->
             isPlayingFromPlaylist = (activePlaylistName != null)
             currentIndex = pos
@@ -207,6 +212,53 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun pauseAllMusic() {
+        try { mediaPlayer?.pause() } catch (_: Throwable) {}
+        webPlayer?.evaluateJavascript("try{var p=document.getElementById('movie_player');if(p&&p.pauseVideo)p.pauseVideo();document.querySelectorAll('video').forEach(v=>v.pause());}catch(e){}", null)
+        isPlayingNow = false
+        setPlayIcons(false)
+    }
+
+    private fun setActiveNavTab(active: TextView) {
+        listOf(navHome, navLibrary, navLiveTv).forEach { tab ->
+            if (tab == active) {
+                tab.setTextColor(Color.parseColor("#FF7043"))
+                tab.setTypeface(null, Typeface.BOLD)
+            } else {
+                tab.setTextColor(Color.parseColor("#CCCCCC"))
+                tab.setTypeface(null, Typeface.NORMAL)
+            }
+        }
+    }
+
+    private fun showHome() {
+        homeScrollView.alpha = 0f; homeScrollView.visibility = View.VISIBLE; homeScrollView.animate().alpha(1f).setDuration(200).start()
+        listPageContainer.visibility = View.GONE
+        tvPageContainer.visibility = View.GONE
+        setActiveNavTab(navHome)
+        refreshRecent()
+    }
+
+    private fun showLibrary() {
+        homeScrollView.visibility = View.GONE
+        tvPageContainer.visibility = View.GONE
+        listPageContainer.alpha = 0f; listPageContainer.visibility = View.VISIBLE; listPageContainer.animate().alpha(1f).setDuration(200).start()
+        setActiveNavTab(navLibrary)
+        activePlaylistName = null; btnDeletePlaylist.visibility = View.GONE
+        txtSectionTitle.text = "My Local Library"
+        renderLibraryPlaylistsStrip()
+        val perm = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
+        if (checkSelfPermission(perm) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(perm), 101) else loadOffline()
+    }
+
+    private fun showLiveTv() {
+        homeScrollView.visibility = View.GONE
+        listPageContainer.visibility = View.GONE
+        tvPageContainer.alpha = 0f; tvPageContainer.visibility = View.VISIBLE; tvPageContainer.animate().alpha(1f).setDuration(220).start()
+        setActiveNavTab(navLiveTv)
+        liveTvManager.onTabOpened()
+    }
+
     private fun addToKnownPool(songs: List<Song>) {
         songs.forEach { s -> if (knownSongsPool.none { it.pathOrId == s.pathOrId }) knownSongsPool.add(s) }
     }
@@ -216,7 +268,6 @@ class MainActivity : Activity() {
         btnAutoPlayToggle.setTextColor(Color.parseColor(if (isAutoPlayEnabled) "#FF7043" else "#888888"))
     }
 
-    // 🎵 MATCHING YOUTUBE PLAYLISTS / MIXES ROW ABOVE TRENDING & NEW RELEASES
     private fun updateVibePlaylistsRow(seedSong: Song?) {
         val labelAndQuery = if (seedSong == null) {
             "YouTube Playlists for you" to "Sinhala & English hit songs playlist mix"
@@ -253,9 +304,7 @@ class MainActivity : Activity() {
 
     private fun renderVibePlaylists(list: List<Song>) {
         vibePlaylistsContainer.removeAllViews()
-        list.forEach { pl ->
-            vibePlaylistsContainer.addView(createPlaylistCard(pl, list))
-        }
+        list.forEach { pl -> vibePlaylistsContainer.addView(createPlaylistCard(pl, list)) }
     }
 
     private fun createPlaylistCard(s: Song, q: List<Song>): View {
@@ -265,8 +314,7 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams((148 * dp).toInt(), -2).apply { marginEnd = (12 * dp).toInt() }
             val img = ImageView(context).apply {
                 layoutParams = LinearLayout.LayoutParams((148 * dp).toInt(), (148 * dp).toInt())
-                scaleType = ImageView.ScaleType.CENTER_CROP
-                setBackgroundColor(Color.parseColor("#222222"))
+                scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(Color.parseColor("#222222"))
             }
             loadOnlineThumb(s.thumbUrl, img, false)
             val t = TextView(context).apply {
@@ -280,11 +328,8 @@ class MainActivity : Activity() {
             }
             addView(img); addView(t); addView(a)
             setOnClickListener {
-                bounce(it)
-                isPlayingFromPlaylist = false
-                songList = ArrayList(q)
-                currentIndex = q.indexOf(s).coerceAtLeast(0)
-                playSong(currentIndex, userPicked = true)
+                bounce(it); isPlayingFromPlaylist = false; songList = ArrayList(q)
+                currentIndex = q.indexOf(s).coerceAtLeast(0); playSong(currentIndex, userPicked = true)
             }
         }
     }
@@ -317,8 +362,7 @@ class MainActivity : Activity() {
         val refWords = reference.title.lowercase().replace(Regex("[^a-z0-9\\s]"), " ")
             .split(" ").filter { it.length > 3 && it !in setOf("official", "video", "audio", "song", "songs", "slowed", "reverb", "cover", "remix", "nonstop", "music", "lyrics") }
         val candTitle = candidate.title.lowercase()
-        val overlap = refWords.count { candTitle.contains(it) }
-        return overlap < 2
+        return refWords.count { candTitle.contains(it) } < 2
     }
 
     private fun fillSmartVibeQueue(seedSong: Song, resetTail: Boolean = false) {
@@ -337,11 +381,7 @@ class MainActivity : Activity() {
 
         fetchSongs(vibeQuery, 14) { fetched ->
             isFetchingAutoQueue = false
-            val filtered = fetched
-                .filter { !existingIds.contains(it.pathOrId) && isDifferentSong(it, seedSong) }
-                .shuffled()
-                .take(8)
-
+            val filtered = fetched.filter { !existingIds.contains(it.pathOrId) && isDifferentSong(it, seedSong) }.shuffled().take(8)
             if (filtered.isNotEmpty()) {
                 addToKnownPool(filtered)
                 filtered.forEach { songList.add(it); existingIds.add(it.pathOrId) }
@@ -793,23 +833,6 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun showHome() {
-        homeScrollView.visibility = View.VISIBLE; listPageContainer.visibility = View.GONE
-        navHome.setTextColor(Color.parseColor("#FF7043")); navHome.setTypeface(null, Typeface.BOLD)
-        navLibrary.setTextColor(Color.parseColor("#CCCCCC")); navLibrary.setTypeface(null, Typeface.NORMAL); refreshRecent()
-    }
-
-    private fun showLibrary() {
-        homeScrollView.visibility = View.GONE; listPageContainer.visibility = View.VISIBLE
-        navLibrary.setTextColor(Color.parseColor("#FF7043")); navLibrary.setTypeface(null, Typeface.BOLD)
-        navHome.setTextColor(Color.parseColor("#CCCCCC")); navHome.setTypeface(null, Typeface.NORMAL)
-        activePlaylistName = null; btnDeletePlaylist.visibility = View.GONE
-        txtSectionTitle.text = "My Local Library"
-        renderLibraryPlaylistsStrip()
-        val perm = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
-        if (checkSelfPermission(perm) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(perm), 101) else loadOffline()
-    }
-
     override fun onRequestPermissionsResult(rc: Int, p: Array<out String>, gr: IntArray) { super.onRequestPermissionsResult(rc, p, gr); if (rc == 101 && gr.isNotEmpty() && gr[0] == PackageManager.PERMISSION_GRANTED) loadOffline() }
 
     private fun loadOffline() {
@@ -824,7 +847,7 @@ class MainActivity : Activity() {
     }
 
     private fun doSearch(q: String) {
-        homeScrollView.visibility = View.GONE; listPageContainer.visibility = View.VISIBLE; txtSectionTitle.text = "Results: $q"
+        homeScrollView.visibility = View.GONE; tvPageContainer.visibility = View.GONE; listPageContainer.visibility = View.VISIBLE; txtSectionTitle.text = "Results: $q"
         activePlaylistName = null; isPlayingFromPlaylist = false; btnDeletePlaylist.visibility = View.GONE
         loadingBar.visibility = View.VISIBLE; songList.clear(); updateList()
         fetchSongs("$q song", 25) { loadingBar.visibility = View.GONE; songList.clear(); songList.addAll(it); addToKnownPool(it); updateList() }
@@ -892,14 +915,24 @@ class MainActivity : Activity() {
     override fun onBackPressed() {
         val st = findViewById<LinearLayout>(R.id.settingsOverlay); val fx = findViewById<LinearLayout>(R.id.fxSheetLayout)
         when {
+            liveTvManager.isPlayerVisible() -> liveTvManager.closePlayer()
             st.visibility == View.VISIBLE -> st.visibility = View.GONE
             fx.visibility == View.VISIBLE -> fx.visibility = View.GONE
             fullPlayerLayout.visibility == View.VISIBLE -> fullPlayerLayout.animate().translationY(resources.displayMetrics.heightPixels.toFloat()).setDuration(250).withEndAction { fullPlayerLayout.visibility = View.GONE }.start()
             searchBarContainer.visibility == View.VISIBLE -> { latestSearchToken++; searchBarContainer.visibility = View.GONE; suggestionListView.visibility = View.GONE }
-            listPageContainer.visibility == View.VISIBLE -> showHome()
+            tvPageContainer.visibility == View.VISIBLE || listPageContainer.visibility == View.VISIBLE -> showHome()
             else -> super.onBackPressed()
         }
     }
 
-    override fun onDestroy() { super.onDestroy(); searchExecutor.shutdownNow(); uiOverlays.release(); uiHandler.removeCallbacksAndMessages(null); fxManager.release(); mediaPlayer?.release(); webPlayer?.destroy() }
+    override fun onDestroy() {
+        super.onDestroy()
+        liveTvManager.release()
+        searchExecutor.shutdownNow()
+        uiOverlays.release()
+        uiHandler.removeCallbacksAndMessages(null)
+        fxManager.release()
+        mediaPlayer?.release()
+        webPlayer?.destroy()
+    }
 }
