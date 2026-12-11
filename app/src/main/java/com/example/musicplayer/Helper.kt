@@ -7,21 +7,23 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.media.MediaMetadataRetriever
 import android.view.View
 import android.widget.ImageView
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.HttpURLConnection
 import java.net.URL
-import kotlin.concurrent.thread
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 
-private val localArtCache = HashMap<Long, Bitmap?>()
-private val onlineArtCache = HashMap<String, Bitmap?>()
+private val localArtCache = ConcurrentHashMap<Long, Bitmap>()
+private val onlineArtCache = ConcurrentHashMap<String, Bitmap>()
+private val imageExecutor = Executors.newFixedThreadPool(4)
 
 fun getLocalAlbumArt(song: Song): Bitmap? {
-    if (localArtCache.containsKey(song.albumId)) return localArtCache[song.albumId]
+    localArtCache[song.albumId]?.let { return it }
     var bitmap: Bitmap? = null
     try {
         val retriever = MediaMetadataRetriever()
@@ -30,99 +32,98 @@ fun getLocalAlbumArt(song: Song): Bitmap? {
         if (bytes != null) bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
         retriever.release()
     } catch (_: Exception) {}
-    localArtCache[song.albumId] = bitmap
+    if (bitmap != null) localArtCache[song.albumId] = bitmap
     return bitmap
 }
 
-fun Activity.loadOnlineThumb(urlStr: String, imageView: ImageView, onBitmapLoaded: ((Bitmap) -> Unit)? = null) {
+fun Activity.loadOnlineThumb(urlStr: String, imageView: ImageView, highRes: Boolean = false, onBitmapLoaded: ((Bitmap) -> Unit)? = null) {
     if (urlStr.isEmpty()) return
     val videoId = Regex("/vi/([a-zA-Z0-9_-]{11})/").find(urlStr)?.groupValues?.get(1)
-    val cacheKey = videoId ?: urlStr
+    val cacheKey = (videoId ?: urlStr) + if (highRes) "_hd" else "_hq"
 
-    if (onlineArtCache.containsKey(cacheKey)) {
-        val cached = onlineArtCache[cacheKey]
-        if (cached != null) {
-            imageView.setImageBitmap(cached)
-            onBitmapLoaded?.invoke(cached)
-        }
+    onlineArtCache[cacheKey]?.let { cached ->
+        imageView.setImageBitmap(cached)
+        onBitmapLoaded?.invoke(cached)
         return
     }
 
-    thread {
+    imageView.tag = cacheKey
+    imageExecutor.execute {
         var bmp: Bitmap? = null
         if (videoId != null) {
-            try { bmp = BitmapFactory.decodeStream(URL("https://i.ytimg.com/vi/$videoId/maxresdefault.jpg").openStream()) } catch (_: Exception) {}
-            if (bmp == null) {
-                try { bmp = BitmapFactory.decodeStream(URL("https://i.ytimg.com/vi/$videoId/hqdefault.jpg").openStream()) } catch (_: Exception) {}
+            // Fast HQ load for lists/cards; MaxRes for Full Player
+            val primaryUrl = if (highRes) "https://i.ytimg.com/vi/$videoId/maxresdefault.jpg" else "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
+            bmp = downloadBitmapFast(primaryUrl)
+            if (bmp == null && highRes) {
+                bmp = downloadBitmapFast("https://i.ytimg.com/vi/$videoId/hqdefault.jpg")
             }
         }
-        if (bmp == null) {
-            try { bmp = BitmapFactory.decodeStream(URL(urlStr).openStream()) } catch (_: Exception) {}
-        }
+        if (bmp == null) bmp = downloadBitmapFast(urlStr)
+
         if (bmp != null) {
             onlineArtCache[cacheKey] = bmp
             runOnUiThread {
-                imageView.setImageBitmap(bmp)
+                if (imageView.tag == cacheKey) {
+                    imageView.setImageBitmap(bmp)
+                }
                 onBitmapLoaded?.invoke(bmp)
             }
         }
     }
 }
 
-// Extract dominant color from album art and smoothly animate gradient background
+private fun downloadBitmapFast(url: String): Bitmap? {
+    return try {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 4000
+            readTimeout = 4000
+            useCaches = true
+        }
+        conn.inputStream.use { BitmapFactory.decodeStream(it) }
+    } catch (_: Exception) {
+        null
+    }
+}
+
 fun animateAmbientBackground(view: View, bitmap: Bitmap?) {
     var targetColor = Color.parseColor("#261815")
     if (bitmap != null) {
         try {
-            val scaled = Bitmap.createScaledBitmap(bitmap, 10, 10, true)
+            val scaled = Bitmap.createScaledBitmap(bitmap, 8, 8, true)
             var r = 0; var g = 0; var b = 0; var count = 0
-            for (x in 0 until 10) {
-                for (y in 0 until 10) {
+            for (x in 0 until 8) {
+                for (y in 0 until 8) {
                     val px = scaled.getPixel(x, y)
                     r += Color.red(px); g += Color.green(px); b += Color.blue(px); count++
                 }
             }
-            // Darken slightly so white text stays crisp and readable
             targetColor = Color.rgb(((r / count) * 0.45).toInt(), ((g / count) * 0.45).toInt(), ((b / count) * 0.45).toInt())
         } catch (_: Exception) {}
     }
 
     val startColor = (view.tag as? Int) ?: Color.parseColor("#121212")
     view.tag = targetColor
-
     ValueAnimator.ofObject(ArgbEvaluator(), startColor, targetColor).apply {
-        duration = 650
+        duration = 550
         addUpdateListener { anim ->
             val c = anim.animatedValue as Int
-            val grad = GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(c, Color.parseColor("#0D0D0D"))
-            )
-            view.background = grad
+            view.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(c, Color.parseColor("#0D0D0D")))
         }
         start()
     }
 }
 
-fun Context.saveRecentSong(song: Song) {
-    if (!song.isOnline) return
-    val prefs = getSharedPreferences("MIHIX_PREFS", Context.MODE_PRIVATE)
-    val list = getRecentSongs().filter { it.pathOrId != song.pathOrId }.toMutableList()
-    list.add(0, song)
-    if (list.size > 12) list.subList(12, list.size).clear()
-
+fun Context.saveSongListCache(key: String, songs: List<Song>) {
     val arr = JSONArray()
-    list.forEach { s ->
-        arr.put(JSONObject().apply {
-            put("t", s.title); put("a", s.artist); put("id", s.pathOrId); put("u", s.thumbUrl)
-        })
+    songs.forEach { s ->
+        arr.put(JSONObject().apply { put("t", s.title); put("a", s.artist); put("id", s.pathOrId); put("u", s.thumbUrl) })
     }
-    prefs.edit().putString("RECENT_SONGS", arr.toString()).putString("LAST_TASTE", song.title).apply()
+    getSharedPreferences("MIHIX_PREFS", Context.MODE_PRIVATE).edit().putString(key, arr.toString()).apply()
 }
 
-fun Context.getRecentSongs(): ArrayList<Song> {
+fun Context.getCachedSongList(key: String): ArrayList<Song> {
     val result = ArrayList<Song>()
-    val raw = getSharedPreferences("MIHIX_PREFS", Context.MODE_PRIVATE).getString("RECENT_SONGS", "[]") ?: "[]"
+    val raw = getSharedPreferences("MIHIX_PREFS", Context.MODE_PRIVATE).getString(key, "[]") ?: "[]"
     try {
         val arr = JSONArray(raw)
         for (i in 0 until arr.length()) {
@@ -132,3 +133,15 @@ fun Context.getRecentSongs(): ArrayList<Song> {
     } catch (_: Exception) {}
     return result
 }
+
+fun Context.saveRecentSong(song: Song) {
+    if (!song.isOnline) return
+    val prefs = getSharedPreferences("MIHIX_PREFS", Context.MODE_PRIVATE)
+    val list = getRecentSongs().filter { it.pathOrId != song.pathOrId }.toMutableList()
+    list.add(0, song)
+    if (list.size > 12) list.subList(12, list.size).clear()
+    saveSongListCache("RECENT_SONGS", list)
+    prefs.edit().putString("LAST_TASTE", song.title).apply()
+}
+
+fun Context.getRecentSongs(): ArrayList<Song> = getCachedSongList("RECENT_SONGS")
