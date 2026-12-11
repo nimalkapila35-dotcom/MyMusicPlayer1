@@ -66,7 +66,6 @@ class MainActivity : Activity() {
     private lateinit var seekBarVolume: SeekBar
 
     private var songList = ArrayList<Song>()
-    private var infiniteFeedSongs = ArrayList<Song>()
     private var suggestionList = ArrayList<String>()
     private var mediaPlayer: MediaPlayer? = null
     private var webPlayer: BackgroundWebView? = null
@@ -85,7 +84,17 @@ class MainActivity : Activity() {
     private val uiHandler = Handler(Looper.getMainLooper())
     private var suggestRunnable: Runnable? = null
     private val eqBars = ArrayList<View>()
-    private val topics = listOf("Sinhala love songs hits", "English top pop hits 2026", "Sinhala acoustic cover", "Bollywood romantic hits", "Chill lo-fi beats", "Sinhala rap hits")
+
+    private val feedCategories = listOf(
+        "Sinhala Love Songs" to "Sinhala love songs hits",
+        "English Top Hits" to "English top pop hits 2026",
+        "Acoustic & Unplugged" to "Sinhala acoustic cover songs",
+        "Bollywood Romantic" to "Bollywood romantic hits",
+        "Chill & Lo-fi Beats" to "Chill lo-fi beats music",
+        "Sinhala Rap & Hip Hop" to "Sinhala rap & hip hop hits",
+        "Party & Dance Mix" to "Sinhala nonstop party remix",
+        "Classic Throwbacks" to "Classic Sinhala old hits"
+    )
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -157,29 +166,60 @@ class MainActivity : Activity() {
         }
     }
 
+    // INFINITE VERTICAL + HORIZONTAL LARGE THUMBNAIL CAROUSEL ROWS
     private fun setupInfiniteScroll() {
         homeScrollView.viewTreeObserver.addOnScrollChangedListener {
             val v = homeScrollView.getChildAt(homeScrollView.childCount - 1) ?: return@addOnScrollChangedListener
-            if (v.bottom - (homeScrollView.height + homeScrollView.scrollY) <= 350 && !isLoadingMoreFeed && homeScrollView.visibility == View.VISIBLE) loadMoreFeed()
+            if (v.bottom - (homeScrollView.height + homeScrollView.scrollY) <= 450 && !isLoadingMoreFeed && homeScrollView.visibility == View.VISIBLE) {
+                loadMoreHorizontalRows()
+            }
         }
     }
 
-    private fun loadMoreFeed() {
-        isLoadingMoreFeed = true; infiniteLoadingBar.visibility = View.VISIBLE
-        val q = topics[infinitePageIndex % topics.size]; infinitePageIndex++
-        fetchSongs(q, 12) { list ->
-            isLoadingMoreFeed = false; infiniteLoadingBar.visibility = View.GONE
-            list.forEach { s ->
-                if (infiniteFeedSongs.none { it.pathOrId == s.pathOrId }) {
-                    infiniteFeedSongs.add(s)
-                    val row = LayoutInflater.from(this).inflate(R.layout.item_song, infiniteFeedContainer, false)
-                    row.findViewById<TextView>(R.id.txtSongTitle).text = s.title; row.findViewById<TextView>(R.id.txtSongArtist).text = s.artist
-                    loadOnlineThumb(s.thumbUrl, row.findViewById(R.id.imgSongArt), false)
-                    row.setOnClickListener { bounce(it); songList = ArrayList(infiniteFeedSongs); currentIndex = infiniteFeedSongs.indexOf(s).coerceAtLeast(0); playSong(currentIndex) }
-                    infiniteFeedContainer.addView(row)
-                }
+    private fun loadMoreHorizontalRows() {
+        isLoadingMoreFeed = true
+        infiniteLoadingBar.visibility = View.VISIBLE
+
+        // Load 2 horizontal carousel rows at a time so user can scroll infinitely down & sideways
+        val firstIdx = infinitePageIndex % feedCategories.size
+        val secondIdx = (infinitePageIndex + 1) % feedCategories.size
+        infinitePageIndex += 2
+
+        val (title1, query1) = feedCategories[firstIdx]
+        val (title2, query2) = feedCategories[secondIdx]
+
+        fetchSongs(query1, 12) { list1 ->
+            if (list1.isNotEmpty()) addHorizontalShelf(title1, list1)
+            fetchSongs(query2, 12) { list2 ->
+                isLoadingMoreFeed = false
+                infiniteLoadingBar.visibility = View.GONE
+                if (list2.isNotEmpty()) addHorizontalShelf(title2, list2)
             }
         }
+    }
+
+    private fun addHorizontalShelf(sectionTitle: String, songs: List<Song>) {
+        val dp = resources.displayMetrics.density
+        val header = TextView(this).apply {
+            text = "$sectionTitle  ›"
+            setTextColor(Color.WHITE)
+            textSize = 20f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, (6 * dp).toInt(), 0, (10 * dp).toInt())
+        }
+        val hScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = (20 * dp).toInt() }
+        }
+        val rowContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        songs.forEach { song ->
+            rowContainer.addView(createCard(song, songs))
+        }
+        hScroll.addView(rowContainer)
+        infiniteFeedContainer.addView(header)
+        infiniteFeedContainer.addView(hScroll)
     }
 
     private fun loadDashboard() {
@@ -188,8 +228,8 @@ class MainActivity : Activity() {
         getCachedSongList("CACHE_TRENDING").let { if (it.isNotEmpty()) renderTrending(it) }
         val taste = getSharedPreferences("MIHIX_PREFS", Context.MODE_PRIVATE).getString("LAST_TASTE", "") ?: ""
         fetchSongs(if (taste.isNotEmpty()) "$taste mix" else "Sinhala hit songs", 5) { if (it.isNotEmpty()) { saveSongListCache("CACHE_MIXES", it); renderMixes(it) } }
-        fetchSongs("Trending Sinhala & English songs 2026", 10) { if (it.isNotEmpty()) { saveSongListCache("CACHE_TRENDING", it); renderTrending(it) } }
-        loadMoreFeed()
+        fetchSongs("Trending Sinhala & English songs 2026", 12) { if (it.isNotEmpty()) { saveSongListCache("CACHE_TRENDING", it); renderTrending(it) } }
+        loadMoreHorizontalRows()
     }
 
     private fun renderMixes(list: List<Song>) {
@@ -217,8 +257,8 @@ class MainActivity : Activity() {
         val dp = resources.displayMetrics.density
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams((145 * dp).toInt(), -2).apply { marginEnd = (12 * dp).toInt() }
-            val img = ImageView(context).apply { layoutParams = LinearLayout.LayoutParams((145 * dp).toInt(), (145 * dp).toInt()); scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(Color.parseColor("#222222")) }
+            layoutParams = LinearLayout.LayoutParams((148 * dp).toInt(), -2).apply { marginEnd = (12 * dp).toInt() }
+            val img = ImageView(context).apply { layoutParams = LinearLayout.LayoutParams((148 * dp).toInt(), (148 * dp).toInt()); scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(Color.parseColor("#222222")) }
             loadOnlineThumb(s.thumbUrl, img, false)
             val t = TextView(context).apply { text = s.title; setTextColor(Color.WHITE); textSize = 13f; setTypeface(null, Typeface.BOLD); maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(0, (6 * dp).toInt(), 0, 0) }
             val a = TextView(context).apply { text = s.artist; setTextColor(Color.parseColor("#AAAAAA")); textSize = 11f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
