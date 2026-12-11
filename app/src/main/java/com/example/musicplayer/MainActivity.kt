@@ -137,14 +137,6 @@ class MainActivity : Activity() {
 
         seekBarVolume.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
-                if (fromUser) audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, p, 0)
-            }
-            override fun onStartTrackingTouch(sb: SeekBar?) {}
-            override fun onStopTrackingTouch(sb: SeekBar?) {}
-        })
-
-        seekBarTime.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                 if (fromUser && sb != null) {
                     txtCurrentTime.text = String.format("%d:%02d", p / 60, p % 60)
                     val rem = (sb.max - p).coerceAtLeast(0)
@@ -382,4 +374,15 @@ class MainActivity : Activity() {
             if (art == null) { imgMiniArt.setImageResource(android.R.drawable.ic_media_play); imgFullArt.setImageResource(android.R.drawable.ic_media_play) }
         } else {
             isOnlinePlaying = true; isPlayingNow = true; loudnessEnhancer?.release(); equalizer?.release(); mediaPlayer?.release(); mediaPlayer = null
-            loadOnlineThumb(song.thumbUrl, img
+            loadOnlineThumb(song.thumbUrl, imgMiniArt); loadOnlineThumb(song.thumbUrl, imgFullArt)
+            setPlayIcons(true); webPlayer?.loadUrl("https://m.youtube.com/watch?v=${song.pathOrId}")
+        }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        uiHandler.removeCallbacksAndMessages(null)
+        stopService(Intent(this, MusicService::class.java))
+        loudnessEnhancer?.release(); equalizer?.release(); mediaPlayer?.release(); webPlayer?.destroy()
+    }
+}
