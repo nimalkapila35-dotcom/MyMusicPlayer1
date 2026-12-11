@@ -13,12 +13,13 @@
         android:paddingTop="18dp"
         android:paddingBottom="140dp">
 
+        <!-- Header with Magnifying Glass Search Icon & HQ Toggle -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
             android:gravity="center_vertical"
-            android:layout_marginBottom="14dp">
+            android:layout_marginBottom="12dp">
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -40,15 +41,27 @@
                     android:layout_height="wrap_content"
                     android:text="Explore Music"
                     android:textColor="#FFFFFF"
-                    android:textSize="28sp"
+                    android:textSize="26sp"
                     android:textStyle="bold"
                     android:layout_marginTop="2dp" />
             </LinearLayout>
 
+            <!-- Magnifying Glass Search Icon Button -->
+            <TextView
+                android:id="@+id/btnOpenSearch"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="@drawable/bg_card_rounded"
+                android:gravity="center"
+                android:text="🔍"
+                android:textSize="17sp"
+                android:layout_marginEnd="8dp" />
+
+            <!-- HQ Audio Toggle -->
             <LinearLayout
                 android:id="@+id/btnHqToggle"
                 android:layout_width="wrap_content"
-                android:layout_height="38dp"
+                android:layout_height="40dp"
                 android:orientation="horizontal"
                 android:background="@drawable/bg_card_rounded"
                 android:gravity="center_vertical"
@@ -73,14 +86,17 @@
             </LinearLayout>
         </LinearLayout>
 
+        <!-- Hidden Expandable Search Bar -->
         <LinearLayout
+            android:id="@+id/searchBarContainer"
             android:layout_width="match_parent"
-            android:layout_height="50dp"
+            android:layout_height="48dp"
             android:orientation="horizontal"
             android:background="@drawable/bg_card_rounded"
             android:gravity="center_vertical"
             android:paddingHorizontal="14dp"
-            android:layout_marginBottom="16dp">
+            android:layout_marginBottom="6dp"
+            android:visibility="gone">
 
             <EditText
                 android:id="@+id/edtSearch"
@@ -88,7 +104,7 @@
                 android:layout_height="match_parent"
                 android:layout_weight="1"
                 android:background="@android:color/transparent"
-                android:hint="Search online songs..."
+                android:hint="Type song name..."
                 android:textColor="#FFFFFF"
                 android:textColorHint="#888888"
                 android:textSize="14sp"
@@ -99,13 +115,35 @@
                 android:id="@+id/btnSearch"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Search"
+                android:text="Go"
                 android:textColor="#FF7043"
                 android:textStyle="bold"
                 android:textSize="14sp"
-                android:paddingStart="10dp" />
+                android:paddingHorizontal="10dp" />
+
+            <TextView
+                android:id="@+id/btnCloseSearch"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="✕"
+                android:textColor="#AAAAAA"
+                android:textSize="16sp"
+                android:paddingStart="6dp" />
         </LinearLayout>
 
+        <!-- Live Search Suggestions List -->
+        <ListView
+            android:id="@+id/suggestionListView"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:maxHeight="210dp"
+            android:background="#1A1A1A"
+            android:divider="#2A2A2A"
+            android:dividerHeight="1dp"
+            android:layout_marginBottom="10dp"
+            android:visibility="gone" />
+
+        <!-- Section Title & Mode Switch -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -267,7 +305,6 @@
         android:clickable="true"
         android:focusable="true">
 
-        <!-- Top Minimize Pill Handle -->
         <LinearLayout
             android:id="@+id/btnMinimizePlayer"
             android:layout_width="match_parent"
@@ -280,7 +317,6 @@
                 android:background="#55FFFFFF" />
         </LinearLayout>
 
-        <!-- Large Album Art -->
         <ImageView
             android:id="@+id/imgFullArt"
             android:layout_width="match_parent"
@@ -291,7 +327,6 @@
             android:background="#1E1E1E"
             android:src="@android:drawable/ic_media_play" />
 
-        <!-- Title & Artist -->
         <TextView
             android:id="@+id/txtFullTitle"
             android:layout_width="match_parent"
@@ -313,7 +348,6 @@
             android:layout_marginTop="4dp"
             android:layout_marginBottom="22dp" />
 
-        <!-- Seek Bar & Timestamps -->
         <SeekBar
             android:id="@+id/seekBarTime"
             android:layout_width="match_parent"
@@ -347,7 +381,6 @@
                 android:textSize="12sp" />
         </LinearLayout>
 
-        <!-- Prev / Play-Pause / Next Controls -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -382,7 +415,6 @@
                 android:tint="#FFFFFF" />
         </LinearLayout>
 
-        <!-- Sound / Volume Control Bar -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -412,4 +444,4 @@
         </LinearLayout>
     </LinearLayout>
 </RelativeLayout>
-            
+                    
