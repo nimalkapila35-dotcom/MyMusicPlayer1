@@ -16,19 +16,24 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.*
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 import kotlin.concurrent.thread
 
 data class Song(
@@ -49,6 +54,8 @@ class BackgroundWebView(context: Context) : WebView(context) {
 class MainActivity : Activity() {
 
     private lateinit var songListView: ListView
+    private lateinit var suggestionListView: ListView
+    private lateinit var searchBarContainer: LinearLayout
     private lateinit var currentSongTitle: TextView
     private lateinit var currentSongArtist: TextView
     private lateinit var txtSectionTitle: TextView
@@ -69,6 +76,7 @@ class MainActivity : Activity() {
     private lateinit var seekBarVolume: SeekBar
 
     private var songList = ArrayList<Song>()
+    private var suggestionList = ArrayList<String>()
     private var mediaPlayer: MediaPlayer? = null
     private var loudnessEnhancer: LoudnessEnhancer? = null
     private var equalizer: Equalizer? = null
@@ -81,6 +89,7 @@ class MainActivity : Activity() {
     private var isUserSeeking = false
     private var currentIndex = 0
     private val uiHandler = Handler(Looper.getMainLooper())
+    private var suggestRunnable: Runnable? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -89,6 +98,8 @@ class MainActivity : Activity() {
 
         audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         songListView = findViewById(R.id.songListView)
+        suggestionListView = findViewById(R.id.suggestionListView)
+        searchBarContainer = findViewById(R.id.searchBarContainer)
         currentSongTitle = findViewById(R.id.currentSongTitle)
         currentSongArtist = findViewById(R.id.currentSongArtist)
         txtSectionTitle = findViewById(R.id.txtSectionTitle)
@@ -112,6 +123,8 @@ class MainActivity : Activity() {
         isHighQuality = prefs.getBoolean("HQ_AUDIO", true)
         updateHqUi()
 
+        setupSearchAndSuggestions()
+
         findViewById<LinearLayout>(R.id.btnHqToggle).setOnClickListener {
             isHighQuality = !isHighQuality
             prefs.edit().putBoolean("HQ_AUDIO", isHighQuality).apply()
@@ -126,43 +139,35 @@ class MainActivity : Activity() {
             Toast.makeText(this, if (isHighQuality) "HQ Audio ON" else "HQ Audio OFF", Toast.LENGTH_SHORT).show()
         }
 
-        // Setup Volume Slider independently (0 to 100%)
         seekBarVolume.max = 100
         val initMax = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-        val initCur = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
-        seekBarVolume.progress = (initCur * 100) / initMax
+        seekBarVolume.progress = (audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) * 100) / initMax
 
         findViewById<LinearLayout>(R.id.miniPlayerBar).setOnClickListener {
             if (songList.isNotEmpty()) {
                 val m = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-                val c = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
                 seekBarVolume.max = 100
-                seekBarVolume.progress = (c * 100) / m
+                seekBarVolume.progress = (audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) * 100) / m
                 fullPlayerLayout.visibility = View.VISIBLE
             }
         }
         findViewById<LinearLayout>(R.id.btnMinimizePlayer).setOnClickListener { fullPlayerLayout.visibility = View.GONE }
 
-        // Volume Control ONLY (Does not touch song position)
         seekBarVolume.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, percent: Int, fromUser: Boolean) {
                 if (fromUser) {
                     val maxSys = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-                    val targetSys = (percent * maxSys) / 100
-                    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, targetSys, 0)
+                    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, (percent * maxSys) / 100, 0)
                     val volFloat = percent / 100.0f
                     if (isOnlinePlaying) {
                         webPlayer?.evaluateJavascript("var v=document.querySelector('video');if(v){v.muted=false;v.volume=$volFloat;}var p=document.getElementById('movie_player');if(p&&p.setVolume)p.setVolume($percent);", null)
-                    } else {
-                        mediaPlayer?.setVolume(volFloat, volFloat)
-                    }
+                    } else mediaPlayer?.setVolume(volFloat, volFloat)
                 }
             }
             override fun onStartTrackingTouch(sb: SeekBar?) {}
             override fun onStopTrackingTouch(sb: SeekBar?) {}
         })
 
-        // Song Time SeekBar ONLY (Uses movie_player.seekTo for YouTube)
         seekBarTime.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, sec: Int, fromUser: Boolean) {
                 if (fromUser && sb != null) {
@@ -175,11 +180,8 @@ class MainActivity : Activity() {
             override fun onStopTrackingTouch(sb: SeekBar?) {
                 val sec = sb?.progress ?: 0
                 if (isOnlinePlaying) {
-                    val jsSeek = "(function(){var p=document.getElementById('movie_player');if(p&&p.seekTo){p.seekTo($sec,true);}var v=document.querySelector('video');if(v){v.currentTime=$sec;v.play();}})();"
-                    webPlayer?.evaluateJavascript(jsSeek, null)
-                } else {
-                    mediaPlayer?.seekTo(sec * 1000)
-                }
+                    webPlayer?.evaluateJavascript("(function(){var p=document.getElementById('movie_player');if(p&&p.seekTo)p.seekTo($sec,true);var v=document.querySelector('video');if(v){v.currentTime=$sec;v.play();}})();", null)
+                } else mediaPlayer?.seekTo(sec * 1000)
                 uiHandler.postDelayed({ isUserSeeking = false }, 1200)
             }
         })
@@ -192,17 +194,6 @@ class MainActivity : Activity() {
         checkPermissionAndLoadOffline()
         startProgressUpdater()
 
-        findViewById<TextView>(R.id.btnSearch).setOnClickListener {
-            val q = edtSearch.text.toString().trim()
-            if (q.isNotEmpty()) searchYouTubeDirect(q)
-        }
-        edtSearch.setOnEditorActionListener { _, id, _ ->
-            if (id == EditorInfo.IME_ACTION_SEARCH) {
-                val q = edtSearch.text.toString().trim()
-                if (q.isNotEmpty()) searchYouTubeDirect(q)
-                true
-            } else false
-        }
         findViewById<TextView>(R.id.btnShowOffline).setOnClickListener { checkPermissionAndLoadOffline() }
         findViewById<TextView>(R.id.navOffline).setOnClickListener { checkPermissionAndLoadOffline() }
         findViewById<TextView>(R.id.navTrending).setOnClickListener { searchYouTubeDirect("Sinhala new songs") }
@@ -217,6 +208,108 @@ class MainActivity : Activity() {
                 currentIndex = if (currentIndex - 1 < 0) songList.size - 1 else currentIndex - 1
                 playSong(currentIndex)
             }
+        }
+    }
+
+    private fun setupSearchAndSuggestions() {
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+
+        // Magnifying glass click -> open search bar & keyboard
+        findViewById<TextView>(R.id.btnOpenSearch).setOnClickListener {
+            searchBarContainer.visibility = View.VISIBLE
+            edtSearch.requestFocus()
+            imm.showSoftInput(edtSearch, InputMethodManager.SHOW_IMPLICIT)
+        }
+
+        // Close search bar
+        findViewById<TextView>(R.id.btnCloseSearch).setOnClickListener {
+            searchBarContainer.visibility = View.GONE
+            suggestionListView.visibility = View.GONE
+            imm.hideSoftInputFromWindow(edtSearch.windowToken, 0)
+        }
+
+        findViewById<TextView>(R.id.btnSearch).setOnClickListener {
+            val q = edtSearch.text.toString().trim()
+            if (q.isNotEmpty()) {
+                suggestionListView.visibility = View.GONE
+                imm.hideSoftInputFromWindow(edtSearch.windowToken, 0)
+                searchYouTubeDirect(q)
+            }
+        }
+
+        edtSearch.setOnEditorActionListener { _, id, _ ->
+            if (id == EditorInfo.IME_ACTION_SEARCH) {
+                val q = edtSearch.text.toString().trim()
+                if (q.isNotEmpty()) {
+                    suggestionListView.visibility = View.GONE
+                    imm.hideSoftInputFromWindow(edtSearch.windowToken, 0)
+                    searchYouTubeDirect(q)
+                }
+                true
+            } else false
+        }
+
+        // Live Typing -> Fetch matching song suggestions
+        edtSearch.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                suggestRunnable?.let { uiHandler.removeCallbacks(it) }
+                val text = s?.toString()?.trim() ?: ""
+                if (text.length < 2) {
+                    suggestionListView.visibility = View.GONE
+                    return
+                }
+                suggestRunnable = Runnable { fetchSuggestions(text) }
+                uiHandler.postDelayed(suggestRunnable!!, 250)
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+
+        suggestionListView.setOnItemClickListener { _, _, pos, _ ->
+            val picked = suggestionList[pos]
+            edtSearch.setText(picked)
+            suggestionListView.visibility = View.GONE
+            imm.hideSoftInputFromWindow(edtSearch.windowToken, 0)
+            searchYouTubeDirect(picked)
+        }
+    }
+
+    private fun fetchSuggestions(query: String) {
+        thread {
+            try {
+                val encoded = URLEncoder.encode(query, "UTF-8")
+                val url = URL("https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&q=$encoded")
+                val conn = url.openConnection() as HttpURLConnection
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0")
+                val resp = conn.inputStream.bufferedReader().readText()
+                val arr = JSONArray(resp).getJSONArray(1)
+                val items = ArrayList<String>()
+                for (i in 0 until arr.length().coerceAtMost(6)) {
+                    items.add(arr.getString(i))
+                }
+                runOnUiThread {
+                    if (items.isNotEmpty() && searchBarContainer.visibility == View.VISIBLE) {
+                        suggestionList.clear()
+                        suggestionList.addAll(items)
+                        suggestionListView.adapter = object : BaseAdapter() {
+                            override fun getCount() = suggestionList.size
+                            override fun getItem(p: Int) = suggestionList[p]
+                            override fun getItemId(p: Int) = p.toLong()
+                            override fun getView(p: Int, cv: View?, parent: ViewGroup): View {
+                                val tv = TextView(this@MainActivity)
+                                tv.text = "🔍  ${suggestionList[p]}"
+                                tv.setTextColor(Color.WHITE)
+                                tv.textSize = 14f
+                                tv.setPadding(36, 26, 36, 26)
+                                return tv
+                            }
+                        }
+                        suggestionListView.visibility = View.VISIBLE
+                    } else {
+                        suggestionListView.visibility = View.GONE
+                    }
+                }
+            } catch (_: Exception) {}
         }
     }
 
@@ -246,8 +339,7 @@ class MainActivity : Activity() {
     }
 
     private fun updateTimeUi(cur: Int, dur: Int) {
-        seekBarTime.max = dur
-        seekBarTime.progress = cur
+        seekBarTime.max = dur; seekBarTime.progress = cur
         txtCurrentTime.text = String.format("%d:%02d", cur / 60, cur % 60)
         val rem = (dur - cur).coerceAtLeast(0)
         txtRemainingTime.text = String.format("-%d:%02d", rem / 60, rem % 60)
@@ -272,8 +364,7 @@ class MainActivity : Activity() {
 
     private fun setPlayIcons(playing: Boolean) {
         val icon = if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
-        btnPlayPause.setImageResource(icon)
-        btnFullPlayPause.setImageResource(icon)
+        btnPlayPause.setImageResource(icon); btnFullPlayPause.setImageResource(icon)
     }
 
     private fun playNextSong() {
@@ -281,7 +372,9 @@ class MainActivity : Activity() {
     }
 
     override fun onBackPressed() {
-        if (fullPlayerLayout.visibility == View.VISIBLE) fullPlayerLayout.visibility = View.GONE else super.onBackPressed()
+        if (fullPlayerLayout.visibility == View.VISIBLE) fullPlayerLayout.visibility = View.GONE
+        else if (searchBarContainer.visibility == View.VISIBLE) { searchBarContainer.visibility = View.GONE; suggestionListView.visibility = View.GONE }
+        else super.onBackPressed()
     }
 
     private fun updateHqUi() {
