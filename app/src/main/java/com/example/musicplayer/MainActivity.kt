@@ -169,7 +169,7 @@ class MainActivity : Activity() {
             isAutoPlayEnabled = !isAutoPlayEnabled
             prefs.edit().putBoolean("AUTO_PLAY", isAutoPlayEnabled).apply()
             updateAutoPlayUi()
-            if (isAutoPlayEnabled) currentActiveSong?.let { s -> if (!isPlayingFromPlaylist) fillSmartAutoQueue(s) }
+            if (isAutoPlayEnabled) currentActiveSong?.let { s -> if (!isPlayingFromPlaylist) fillSmartVibeQueue(s, resetTail = true) }
             Toast.makeText(this, if (isAutoPlayEnabled) "Autoplay Next ON 🔁" else "Autoplay Next OFF", Toast.LENGTH_SHORT).show()
         }
 
@@ -192,14 +192,14 @@ class MainActivity : Activity() {
         songListView.setOnItemClickListener { _, _, pos, _ ->
             isPlayingFromPlaylist = (activePlaylistName != null)
             currentIndex = pos
-            playSong(currentIndex)
+            playSong(currentIndex, userPicked = true)
         }
         btnPlayPause.setOnClickListener { bounce(it); togglePlay() }
         btnFullPlayPause.setOnClickListener { bounce(it); togglePlay() }
         findViewById<ImageButton>(R.id.btnNext).setOnClickListener { bounce(it); playNext(manual = true) }
         findViewById<ImageButton>(R.id.btnFullNext).setOnClickListener { bounce(it); playNext(manual = true) }
         findViewById<ImageButton>(R.id.btnFullPrev).setOnClickListener {
-            bounce(it); if (songList.isNotEmpty()) { currentIndex = if (currentIndex - 1 < 0) songList.size - 1 else currentIndex - 1; playSong(currentIndex) }
+            bounce(it); if (songList.isNotEmpty()) { currentIndex = if (currentIndex - 1 < 0) songList.size - 1 else currentIndex - 1; playSong(currentIndex, userPicked = false) }
         }
     }
 
@@ -212,36 +212,70 @@ class MainActivity : Activity() {
         btnAutoPlayToggle.setTextColor(Color.parseColor(if (isAutoPlayEnabled) "#FF7043" else "#888888"))
     }
 
-    // 📻 INSTANT + RELATED SMART AUTOPLAY QUEUE
-    private fun fillSmartAutoQueue(seedSong: Song) {
+    // 🎯 DETECT VIBE / GENRE / LANGUAGE & QUEUE DIFFERENT MATCHING SONGS (NEVER DUPLICATE VERSIONS)
+    private fun detectVibeQuery(song: Song): String {
+        val text = "${song.title} ${song.artist}".lowercase()
+        return when {
+            text.contains("slowed") || text.contains("reverb") || text.contains("lofi") || text.contains("lo-fi") ->
+                "best slowed and reverb songs playlist"
+            text.contains("nonstop") || text.contains("mashup") || text.contains("dj") || text.contains("remix") ->
+                "sinhala nonstop dj mashup mix"
+            text.contains("hindi") || text.contains("bollywood") || text.contains("arijit") || text.contains("jubin") || text.contains("atif") ->
+                "latest hindi bollywood romantic songs hits"
+            text.contains("tamil") || text.contains("anirudh") || text.contains("sid sriram") || text.contains("vijay") ->
+                "latest tamil hit songs playlist"
+            text.contains("rap") || text.contains("hip hop") || text.contains("drill") ->
+                "sinhala rap hip hop hit songs"
+            // Check if title has Sinhala keywords or English-only pop words
+            listOf("sitha", "mage", "oba", "adare", "nethu", "hitha", "mal", "kawda", "pera", "sandawathi", "sinhala", "hiru", "derana").any { text.contains(it) } ->
+                "popular sinhala love songs hits 2026"
+            song.title.matches(Regex("^[a-zA-Z0-9\\s\\-()&'.,!|]+$")) &&
+                !listOf("sinhala", "lanka", "colombo", "cover", "mashup").any { text.contains(it) } ->
+                "english top pop love songs hits"
+            else ->
+                "trending sinhala hit songs 2026"
+        }
+    }
+
+    private fun isDifferentSong(candidate: Song, reference: Song): Boolean {
+        if (candidate.pathOrId == reference.pathOrId) return false
+        val refWords = reference.title.lowercase().replace(Regex("[^a-z0-9\\s]"), " ")
+            .split(" ").filter { it.length > 3 && it !in setOf("official", "video", "audio", "song", "songs", "slowed", "reverb", "cover", "remix", "nonstop", "music", "lyrics") }
+        val candTitle = candidate.title.lowercase()
+        // If 2 or more significant words match, it's likely another version of the exact same song -> skip it
+        val overlap = refWords.count { candTitle.contains(it) }
+        return overlap < 2
+    }
+
+    private fun fillSmartVibeQueue(seedSong: Song, resetTail: Boolean = false) {
         if (!isAutoPlayEnabled || isPlayingFromPlaylist || !seedSong.isOnline) return
-        if (currentIndex < songList.size - 2) return
+        if (!resetTail && currentIndex < songList.size - 2) return
+
+        // When user directly picks a song, clear old search list after currentIndex so next song matches THIS song's vibe
+        if (resetTail && currentIndex < songList.size - 1) {
+            songList.subList(currentIndex + 1, songList.size).clear()
+        }
 
         val existingIds = songList.map { it.pathOrId }.toHashSet()
-
-        // 1. Immediately add user's frequent/liked + known pool songs (0ms so queue is NEVER empty)
-        val instantPool = (getRecentSongs() + getLikedSongs() + knownSongsPool)
-            .filter { it.isOnline && !existingIds.contains(it.pathOrId) }
-            .distinctBy { it.pathOrId }
-            .shuffled()
-            .take(5)
-
-        instantPool.forEach { songList.add(it); existingIds.add(it.pathOrId) }
+        val vibeQuery = detectVibeQuery(seedSong)
 
         if (isFetchingAutoQueue) return
         isFetchingAutoQueue = true
 
-        // 2. Fetch fresh matching songs in background and insert right after current song
-        val query = "${seedSong.artist} ${seedSong.title.take(18)} mix"
-        fetchSongs(query, 8) { related ->
+        fetchSongs(vibeQuery, 14) { fetched ->
             isFetchingAutoQueue = false
-            var insertPos = (currentIndex + 1).coerceAtMost(songList.size)
-            related.forEach { s ->
-                if (!existingIds.contains(s.pathOrId)) {
-                    songList.add(insertPos, s)
-                    existingIds.add(s.pathOrId)
-                    insertPos++
-                }
+            val filtered = fetched
+                .filter { !existingIds.contains(it.pathOrId) && isDifferentSong(it, seedSong) }
+                .shuffled()
+                .take(8)
+
+            if (filtered.isNotEmpty()) {
+                addToKnownPool(filtered)
+                filtered.forEach { songList.add(it); existingIds.add(it.pathOrId) }
+            } else {
+                // Fallback from known pool of different songs
+                knownSongsPool.filter { !existingIds.contains(it.pathOrId) && isDifferentSong(it, seedSong) }
+                    .shuffled().take(5).forEach { songList.add(it) }
             }
         }
     }
@@ -401,7 +435,7 @@ class MainActivity : Activity() {
             val r = LayoutInflater.from(this).inflate(R.layout.item_song, mixesContainer, false)
             r.findViewById<TextView>(R.id.txtSongTitle).text = s.title; r.findViewById<TextView>(R.id.txtSongArtist).text = s.artist
             loadOnlineThumb(s.thumbUrl, r.findViewById(R.id.imgSongArt), false)
-            r.setOnClickListener { bounce(it); isPlayingFromPlaylist = false; songList = ArrayList(list); currentIndex = list.indexOf(s); playSong(currentIndex) }
+            r.setOnClickListener { bounce(it); isPlayingFromPlaylist = false; songList = ArrayList(list); currentIndex = list.indexOf(s); playSong(currentIndex, userPicked = true) }
             mixesContainer.addView(r)
         }
     }
@@ -424,7 +458,7 @@ class MainActivity : Activity() {
             val t = TextView(context).apply { text = s.title; setTextColor(Color.WHITE); textSize = 13f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(0, (6 * dp).toInt(), 0, 0) }
             val a = TextView(context).apply { text = s.artist; setTextColor(Color.parseColor("#AAAAAA")); textSize = 11f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
             addView(img); addView(t); addView(a)
-            setOnClickListener { bounce(it); isPlayingFromPlaylist = false; songList = ArrayList(q); currentIndex = q.indexOf(s).coerceAtLeast(0); playSong(currentIndex) }
+            setOnClickListener { bounce(it); isPlayingFromPlaylist = false; songList = ArrayList(q); currentIndex = q.indexOf(s).coerceAtLeast(0); playSong(currentIndex, userPicked = true) }
         }
     }
 
@@ -531,7 +565,7 @@ class MainActivity : Activity() {
             isPlayingFromPlaylist = false
             songList = ArrayList(suggestionSongs)
             currentIndex = pos
-            playSong(currentIndex)
+            playSong(currentIndex, userPicked = true)
         }
     }
 
@@ -604,7 +638,6 @@ class MainActivity : Activity() {
         suggestionListView.visibility = View.VISIBLE
     }
 
-    // 🔄 RELIABLE AUTO-NEXT DETECTION FOR BOTH YOUTUBE WEB & OFFLINE
     private fun startProgressLoop() {
         uiHandler.postDelayed(object : Runnable {
             override fun run() {
@@ -667,19 +700,19 @@ class MainActivity : Activity() {
             isPlayingNow = false; isTriggeringNext = false; setPlayIcons(false); return
         }
         if (currentIndex + 1 < songList.size) {
-            currentIndex++; playSong(currentIndex)
+            currentIndex++; playSong(currentIndex, userPicked = false)
         } else if (isPlayingFromPlaylist) {
-            currentIndex = 0; playSong(currentIndex)
+            currentIndex = 0; playSong(currentIndex, userPicked = false)
         } else {
-            // If queue somehow reached end, refill immediately from knownSongsPool and advance
-            val extra = knownSongsPool.filter { k -> songList.none { it.pathOrId == k.pathOrId } }.shuffled().take(5)
+            val seed = currentActiveSong
+            val extra = knownSongsPool.filter { k -> songList.none { it.pathOrId == k.pathOrId } && (seed == null || isDifferentSong(k, seed)) }.shuffled().take(5)
             if (extra.isNotEmpty()) {
                 songList.addAll(extra)
                 currentIndex++
-                playSong(currentIndex)
+                playSong(currentIndex, userPicked = false)
             } else {
                 currentIndex = 0
-                playSong(currentIndex)
+                playSong(currentIndex, userPicked = false)
             }
         }
     }
@@ -755,7 +788,7 @@ class MainActivity : Activity() {
         addContentView(webPlayer, ViewGroup.LayoutParams(320, 180))
     }
 
-    private fun playSong(idx: Int) {
+    private fun playSong(idx: Int, userPicked: Boolean = false) {
         isTriggeringNext = false
         songStartTimeMs = System.currentTimeMillis()
         val s = songList[idx]; currentActiveSong = s
@@ -764,7 +797,8 @@ class MainActivity : Activity() {
         seekBarTime.progress = 0; txtCurrentTime.text = "0:00"; txtRemainingTime.text = "-0:00"
         try { val i = Intent(this, MusicService::class.java).putExtra("TITLE", s.title).putExtra("ARTIST", s.artist); if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i) } catch (_: Throwable) {}
 
-        if (isAutoPlayEnabled && !isPlayingFromPlaylist) fillSmartAutoQueue(s)
+        // Build matching vibe queue (if user picked a song directly, replace tail so next song matches THIS song's genre/language)
+        if (isAutoPlayEnabled && !isPlayingFromPlaylist) fillSmartVibeQueue(s, resetTail = userPicked)
 
         if (!s.isOnline) {
             isOnlinePlaying = false; webPlayer?.loadUrl("about:blank"); mediaPlayer?.release()
