@@ -95,6 +95,7 @@ class MainActivity : Activity() {
     private var isPlayingFromPlaylist = false
     private var isFetchingAutoQueue = false
     private var isTriggeringNext = false
+    private var songStartTimeMs = 0L
     private var infinitePageIndex = 0
     private var currentIndex = 0
     private var currentActiveSong: Song? = null
@@ -211,26 +212,36 @@ class MainActivity : Activity() {
         btnAutoPlayToggle.setTextColor(Color.parseColor(if (isAutoPlayEnabled) "#FF7043" else "#888888"))
     }
 
+    // 📻 INSTANT + RELATED SMART AUTOPLAY QUEUE
     private fun fillSmartAutoQueue(seedSong: Song) {
-        if (!isAutoPlayEnabled || isPlayingFromPlaylist || isFetchingAutoQueue || !seedSong.isOnline) return
+        if (!isAutoPlayEnabled || isPlayingFromPlaylist || !seedSong.isOnline) return
         if (currentIndex < songList.size - 2) return
 
-        isFetchingAutoQueue = true
         val existingIds = songList.map { it.pathOrId }.toHashSet()
 
-        val personalPool = (getRecentSongs() + getLikedSongs())
+        // 1. Immediately add user's frequent/liked + known pool songs (0ms so queue is NEVER empty)
+        val instantPool = (getRecentSongs() + getLikedSongs() + knownSongsPool)
             .filter { it.isOnline && !existingIds.contains(it.pathOrId) }
             .distinctBy { it.pathOrId }
             .shuffled()
-            .take(3)
+            .take(5)
 
-        personalPool.forEach { songList.add(it); existingIds.add(it.pathOrId) }
+        instantPool.forEach { songList.add(it); existingIds.add(it.pathOrId) }
 
+        if (isFetchingAutoQueue) return
+        isFetchingAutoQueue = true
+
+        // 2. Fetch fresh matching songs in background and insert right after current song
         val query = "${seedSong.artist} ${seedSong.title.take(18)} mix"
         fetchSongs(query, 8) { related ->
             isFetchingAutoQueue = false
+            var insertPos = (currentIndex + 1).coerceAtMost(songList.size)
             related.forEach { s ->
-                if (!existingIds.contains(s.pathOrId)) { songList.add(s); existingIds.add(s.pathOrId) }
+                if (!existingIds.contains(s.pathOrId)) {
+                    songList.add(insertPos, s)
+                    existingIds.add(s.pathOrId)
+                    insertPos++
+                }
             }
         }
     }
@@ -486,7 +497,6 @@ class MainActivity : Activity() {
         })
     }
 
-    // ⚡ ULTRA-FAST INSTANT SEARCH SUGGESTIONS (0ms Local/Cache + Fast Background Cancelable Fetch)
     private fun setupSearch() {
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
         findViewById<ImageButton>(R.id.btnOpenSearch).setOnClickListener { bounce(it); searchBarContainer.visibility = View.VISIBLE; edtSearch.requestFocus(); imm.showSoftInput(edtSearch, InputMethodManager.SHOW_IMPLICIT) }
@@ -500,20 +510,14 @@ class MainActivity : Activity() {
                 val t = s?.toString()?.trim() ?: ""
                 if (t.isEmpty()) { latestSearchToken++; suggestionListView.visibility = View.GONE; return }
 
-                // 1. Instant 0ms check from memory cache
                 val key = t.lowercase()
-                suggestionCache[key]?.let { cached ->
-                    renderSuggestionsList(cached)
-                    return
-                }
+                suggestionCache[key]?.let { cached -> renderSuggestionsList(cached); return }
 
-                // 2. Instant 0ms local pool match while typing
                 val localMatches = knownSongsPool.filter {
                     it.title.contains(t, ignoreCase = true) || it.artist.contains(t, ignoreCase = true)
                 }.take(4)
                 if (localMatches.isNotEmpty()) renderSuggestionsList(localMatches)
 
-                // 3. Fast 110ms debounced network fetch (cancels stale requests)
                 val token = ++latestSearchToken
                 suggestRunnable = Runnable { fetchFastSuggestions(t, token, localMatches) }
                 uiHandler.postDelayed(suggestRunnable!!, 110)
@@ -546,10 +550,7 @@ class MainActivity : Activity() {
                 val res = ArrayList<Song>()
                 extractVideos(JSONObject(c.inputStream.bufferedReader().readText()), res)
                 val merged = (instantMatches + res).distinctBy { it.pathOrId }.take(6)
-                if (merged.isNotEmpty()) {
-                    suggestionCache[query.lowercase()] = merged
-                    addToKnownPool(merged)
-                }
+                if (merged.isNotEmpty()) { suggestionCache[query.lowercase()] = merged; addToKnownPool(merged) }
 
                 runOnUiThread {
                     if (token == latestSearchToken && searchBarContainer.visibility == View.VISIBLE && merged.isNotEmpty()) {
@@ -603,6 +604,7 @@ class MainActivity : Activity() {
         suggestionListView.visibility = View.VISIBLE
     }
 
+    // 🔄 RELIABLE AUTO-NEXT DETECTION FOR BOTH YOUTUBE WEB & OFFLINE
     private fun startProgressLoop() {
         uiHandler.postDelayed(object : Runnable {
             override fun run() {
@@ -613,13 +615,24 @@ class MainActivity : Activity() {
                         val c = (mediaPlayer?.currentPosition ?: 0) / 1000; val d = (mediaPlayer?.duration ?: 0) / 1000
                         if (d > 0) { seekBarTime.max = d; seekBarTime.progress = c; txtCurrentTime.text = String.format("%d:%02d", c / 60, c % 60); val r = (d - c).coerceAtLeast(0); txtRemainingTime.text = String.format("-%d:%02d", r / 60, r % 60) }
                     } else if (isOnlinePlaying && isPlayingNow) {
-                        webPlayer?.evaluateJavascript("try{(function(){var p=document.getElementById('movie_player');if(p&&p.getCurrentTime&&p.getDuration){var ct=p.getCurrentTime(),du=p.getDuration(),st=p.getPlayerState?p.getPlayerState():1;return Math.floor(ct)+':'+Math.floor(du)+':'+(st===0||(du>5 && ct>=du-1.2)?'END':'PLAY');}var v=document.querySelector('video');return v&&v.duration?Math.floor(v.currentTime)+':'+Math.floor(v.duration)+':'+(v.ended?'END':'PLAY'):'';})();}catch(e){'';}") { res ->
+                        val elapsedSinceLoad = System.currentTimeMillis() - songStartTimeMs
+                        webPlayer?.evaluateJavascript(
+                            "try{(function(){" +
+                            "var v=document.querySelector('video');" +
+                            "var p=document.getElementById('movie_player');" +
+                            "var ct=v&&!isNaN(v.currentTime)?v.currentTime:(p&&p.getCurrentTime?p.getCurrentTime():0);" +
+                            "var du=v&&!isNaN(v.duration)&&v.duration>0?v.duration:(p&&p.getDuration?p.getDuration():0);" +
+                            "var st=p&&p.getPlayerState?p.getPlayerState():1;" +
+                            "var ended=(v&&v.ended)||st===0||(du>5 && ct>=du-1.5);" +
+                            "return Math.floor(ct)+':'+Math.floor(du)+':'+(ended?'END':'PLAY');" +
+                            "})();}catch(e){'';}"
+                        ) { res ->
                             val clean = res?.replace("\"", "") ?: ""
                             if (clean.contains(":")) {
                                 val p = clean.split(":"); val c = p[0].toIntOrNull() ?: 0; val d = p[1].toIntOrNull() ?: 0
                                 val state = p.getOrElse(2) { "PLAY" }
                                 if (d > 0) { seekBarTime.max = d; seekBarTime.progress = c; txtCurrentTime.text = String.format("%d:%02d", c / 60, c % 60); val r = (d - c).coerceAtLeast(0); txtRemainingTime.text = String.format("-%d:%02d", r / 60, r % 60) }
-                                if (state == "END" && !isTriggeringNext) {
+                                if (state == "END" && elapsedSinceLoad > 4000L && !isTriggeringNext) {
                                     isTriggeringNext = true
                                     playNext(manual = false)
                                 }
@@ -658,7 +671,16 @@ class MainActivity : Activity() {
         } else if (isPlayingFromPlaylist) {
             currentIndex = 0; playSong(currentIndex)
         } else {
-            isTriggeringNext = false; currentActiveSong?.let { fillSmartAutoQueue(it) }
+            // If queue somehow reached end, refill immediately from knownSongsPool and advance
+            val extra = knownSongsPool.filter { k -> songList.none { it.pathOrId == k.pathOrId } }.shuffled().take(5)
+            if (extra.isNotEmpty()) {
+                songList.addAll(extra)
+                currentIndex++
+                playSong(currentIndex)
+            } else {
+                currentIndex = 0
+                playSong(currentIndex)
+            }
         }
     }
 
@@ -724,7 +746,7 @@ class MainActivity : Activity() {
                 override fun onPageFinished(v: WebView?, url: String?) {
                     if (url != null && url.contains("watch?v=")) {
                         val qr = if (isHighQuality) "'hd720', 'hd1080'" else "'small', 'medium'"
-                        v?.evaluateJavascript("try{(function(){Object.defineProperty(document,'hidden',{get:function(){return false;}});Object.defineProperty(document,'visibilityState',{get:function(){return 'visible';}});var a=0,t=setInterval(function(){a++;var p=document.getElementById('movie_player');if(p&&p.setPlaybackQualityRange)p.setPlaybackQualityRange($qr);var vd=document.querySelector('video');if(vd){vd.muted=false;if(vd.paused)vd.play();}if(a>15)clearInterval(t);},400);})();}catch(e){}", null)
+                        v?.evaluateJavascript("try{(function(){Object.defineProperty(document,'hidden',{get:function(){return false;}});Object.defineProperty(document,'visibilityState',{get:function(){return 'visible';}});var a=0,t=setInterval(function(){a++;var p=document.getElementById('movie_player');if(p&&p.setPlaybackQualityRange)p.setPlaybackQualityRange($qr);var vd=document.querySelector('video');if(vd){vd.muted=false;if(vd.paused&&!vd.ended)vd.play();}if(a>15)clearInterval(t);},400);})();}catch(e){}", null)
                         uiHandler.postDelayed({ fxManager.applyToOnline(v) }, 1800)
                     }
                 }
@@ -735,6 +757,7 @@ class MainActivity : Activity() {
 
     private fun playSong(idx: Int) {
         isTriggeringNext = false
+        songStartTimeMs = System.currentTimeMillis()
         val s = songList[idx]; currentActiveSong = s
         currentSongTitle.text = s.title; currentSongArtist.text = s.artist; txtFullTitle.text = s.title; txtFullArtist.text = s.artist
         btnHeartSong.text = if (isSongLiked(s)) "❤️" else "🤍"
