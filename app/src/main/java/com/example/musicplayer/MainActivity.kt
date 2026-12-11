@@ -362,7 +362,7 @@ class MainActivity : Activity() {
         val valReverb = findViewById<TextView>(R.id.valReverb)
         val valBass = findViewById<TextView>(R.id.valBass)
         val valDrive = findViewById<TextView>(R.id.valDrive)
-        val val8DSpeed = findViewById<TextView>(R.id.val8DSpeed)
+        val val8DSpeed = findViewById<TextView>(R.id.val8DSpeed) 
 
         fun syncFxUi() {
             switchMaster.text = if (fxManager.fxEnabled) "ON" else "OFF"
