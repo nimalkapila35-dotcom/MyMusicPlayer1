@@ -12,6 +12,7 @@ import android.media.AudioManager
 import android.media.MediaPlayer
 import android.os.Build
 import android.os.Bundle
+import android.os.CountDownTimer
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
@@ -58,6 +59,8 @@ class MainActivity : Activity() {
     private lateinit var recentContainer: LinearLayout
     private lateinit var mixesContainer: LinearLayout
     private lateinit var trendingContainer: LinearLayout
+    private lateinit var infiniteFeedContainer: LinearLayout
+    private lateinit var infiniteLoadingBar: ProgressBar
     private lateinit var songListView: ListView
     private lateinit var suggestionListView: ListView
     private lateinit var searchBarContainer: LinearLayout
@@ -82,8 +85,11 @@ class MainActivity : Activity() {
     private lateinit var btnFullPlayPause: ImageButton
     private lateinit var seekBarVolume: SeekBar
     private lateinit var fxSheetLayout: LinearLayout
+    private lateinit var settingsOverlay: LinearLayout
+    private lateinit var txtSleepBadge: TextView
 
     private var songList = ArrayList<Song>()
+    private var infiniteFeedSongs = ArrayList<Song>()
     private var suggestionList = ArrayList<String>()
     private var mediaPlayer: MediaPlayer? = null
     private var webPlayer: BackgroundWebView? = null
@@ -94,11 +100,19 @@ class MainActivity : Activity() {
     private var isOnlinePlaying = false
     private var isPlayingNow = false
     private var isUserSeeking = false
+    private var isLoadingMoreFeed = false
+    private var infinitePageIndex = 0
     private var currentIndex = 0
     private var touchStartY = 0f
+    private var sleepTimer: CountDownTimer? = null
     private val uiHandler = Handler(Looper.getMainLooper())
     private var suggestRunnable: Runnable? = null
     private val eqBars = ArrayList<View>()
+
+    private val infiniteTopics = listOf(
+        "Sinhala love songs hits", "English top pop hits 2026", "Sinhala acoustic cover songs",
+        "Bollywood romantic hits", "Chill lo-fi beats music", "Sinhala rap & hip hop", "Classic English hits"
+    )
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -114,6 +128,8 @@ class MainActivity : Activity() {
         recentContainer = findViewById(R.id.recentContainer)
         mixesContainer = findViewById(R.id.mixesContainer)
         trendingContainer = findViewById(R.id.trendingContainer)
+        infiniteFeedContainer = findViewById(R.id.infiniteFeedContainer)
+        infiniteLoadingBar = findViewById(R.id.infiniteLoadingBar)
         songListView = findViewById(R.id.songListView)
         suggestionListView = findViewById(R.id.suggestionListView)
         searchBarContainer = findViewById(R.id.searchBarContainer)
@@ -138,6 +154,8 @@ class MainActivity : Activity() {
         btnFullPlayPause = findViewById(R.id.btnFullPlayPause)
         seekBarVolume = findViewById(R.id.seekBarVolume)
         fxSheetLayout = findViewById(R.id.fxSheetLayout)
+        settingsOverlay = findViewById(R.id.settingsOverlay)
+        txtSleepBadge = findViewById(R.id.txtSleepBadge)
 
         currentSongTitle.ellipsize = TextUtils.TruncateAt.MARQUEE; currentSongTitle.isSelected = true
         txtFullTitle.ellipsize = TextUtils.TruncateAt.MARQUEE; txtFullTitle.isSelected = true
@@ -153,6 +171,8 @@ class MainActivity : Activity() {
         setupSearchAndSuggestions()
         setupFullPlayerControls()
         setupSoundEffectsStudio()
+        setupSettingsAndSleepMode()
+        setupInfiniteScrollListener()
 
         findViewById<LinearLayout>(R.id.btnHqToggle).setOnClickListener { v ->
             animateBounce(v)
@@ -171,8 +191,7 @@ class MainActivity : Activity() {
         }
 
         setupMobileWebPlayer()
-        loadHomeDashboard()
-        loadHomeDashboard()
+        loadHomeDashboardInstant()
         startProgressUpdater()
 
         navHome.setOnClickListener { animateBounce(it); showHomeTab() }
@@ -188,6 +207,182 @@ class MainActivity : Activity() {
         }
     }
 
+    // SETTINGS OVERLAY: SLEEP MODE TIMER & COPYRIGHTS
+    private fun setupSettingsAndSleepMode() {
+        val btnOpenSettings = findViewById<TextView>(R.id.btnOpenSettings)
+        val btnCloseSettings = findViewById<TextView>(R.id.btnCloseSettings)
+        val tabSleep = findViewById<TextView>(R.id.tabSleepMode)
+        val tabCopy = findViewById<TextView>(R.id.tabCopyrights)
+        val sleepContent = findViewById<LinearLayout>(R.id.sleepModeContent)
+        val copyContent = findViewById<LinearLayout>(R.id.copyrightsContent)
+
+        val sbMin = findViewById<SeekBar>(R.id.sbSleepMin)
+        val sbSec = findViewById<SeekBar>(R.id.sbSleepSec)
+        val valMin = findViewById<TextView>(R.id.valSleepMin)
+        val valSec = findViewById<TextView>(R.id.valSleepSec)
+        val txtCountdown = findViewById<TextView>(R.id.txtSleepCountdown)
+
+        btnOpenSettings.setOnClickListener {
+            animateBounce(it)
+            settingsOverlay.alpha = 0f
+            settingsOverlay.visibility = View.VISIBLE
+            settingsOverlay.animate().alpha(1f).setDuration(220).start()
+        }
+        btnCloseSettings.setOnClickListener { settingsOverlay.visibility = View.GONE }
+
+        tabSleep.setOnClickListener {
+            tabSleep.setBackgroundColor(Color.parseColor("#383838")); tabSleep.setTextColor(Color.WHITE)
+            tabCopy.setBackgroundColor(Color.TRANSPARENT); tabCopy.setTextColor(Color.parseColor("#AAAAAA"))
+            sleepContent.visibility = View.VISIBLE; copyContent.visibility = View.GONE
+        }
+
+        tabCopy.setOnClickListener {
+            tabCopy.setBackgroundColor(Color.parseColor("#383838")); tabCopy.setTextColor(Color.WHITE)
+            tabSleep.setBackgroundColor(Color.TRANSPARENT); tabSleep.setTextColor(Color.parseColor("#AAAAAA"))
+            copyContent.visibility = View.VISIBLE; sleepContent.visibility = View.GONE
+        }
+
+        sbMin.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) { valMin.text = "$p min" }
+            override fun onStartTrackingTouch(s: SeekBar?) {}
+            override fun onStopTrackingTouch(s: SeekBar?) {}
+        })
+
+        sbSec.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) { valSec.text = "$p sec" }
+            override fun onStartTrackingTouch(s: SeekBar?) {}
+            override fun onStopTrackingTouch(s: SeekBar?) {}
+        })
+
+        findViewById<TextView>(R.id.btnStartSleep).setOnClickListener {
+            animateBounce(it)
+            val totalMillis = ((sbMin.progress * 60) + sbSec.progress) * 1000L
+            if (totalMillis <= 0L) {
+                Toast.makeText(this, "Please select minutes or seconds!", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            sleepTimer?.cancel()
+            txtSleepBadge.visibility = View.VISIBLE
+            Toast.makeText(this, "Sleep timer started!", Toast.LENGTH_SHORT).show()
+
+            sleepTimer = object : CountDownTimer(totalMillis, 1000) {
+                override fun onTick(millisUntilFinished: Long) {
+                    val secLeft = (millisUntilFinished / 1000).toInt()
+                    val formatted = String.format("%02d : %02d", secLeft / 60, secLeft % 60)
+                    txtCountdown.text = formatted
+                    txtSleepBadge.text = "⏱ ${String.format("%02d:%02d", secLeft / 60, secLeft % 60)}"
+                }
+                override fun onFinish() {
+                    txtCountdown.text = "00 : 00"
+                    txtSleepBadge.visibility = View.GONE
+                    // Stop all online & offline music and put app to sleep
+                    try { mediaPlayer?.pause() } catch (_: Throwable) {}
+                    try {
+                        webPlayer?.evaluateJavascript("try{var p=document.getElementById('movie_player');if(p&&p.pauseVideo)p.pauseVideo();document.querySelectorAll('video').forEach(v=>v.pause());}catch(e){}", null)
+                    } catch (_: Throwable) {}
+                    isPlayingNow = false
+                    setPlayIcons(false)
+                    try { stopService(Intent(this@MainActivity, MusicService::class.java)) } catch (_: Throwable) {}
+                    Toast.makeText(this@MainActivity, "Sleep timer ended. Music stopped.", Toast.LENGTH_LONG).show()
+                    moveTaskToBack(true)
+                }
+            }.start()
+        }
+
+        findViewById<TextView>(R.id.btnStopSleep).setOnClickListener {
+            sleepTimer?.cancel()
+            txtCountdown.text = "00 : 00"
+            txtSleepBadge.visibility = View.GONE
+            Toast.makeText(this, "Sleep timer cancelled", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // INFINITE VERTICAL SCROLLING BELOW TRENDING
+    private fun setupInfiniteScrollListener() {
+        homeScrollView.viewTreeObserver.addOnScrollChangedListener {
+            val view = homeScrollView.getChildAt(homeScrollView.childCount - 1) ?: return@addOnScrollChangedListener
+            val diff = view.bottom - (homeScrollView.height + homeScrollView.scrollY)
+            if (diff <= 350 && !isLoadingMoreFeed && homeScrollView.visibility == View.VISIBLE) {
+                loadMoreInfiniteSongs()
+            }
+        }
+    }
+
+    private fun loadMoreInfiniteSongs() {
+        isLoadingMoreFeed = true
+        infiniteLoadingBar.visibility = View.VISIBLE
+        val topic = infiniteTopics[infinitePageIndex % infiniteTopics.size]
+        infinitePageIndex++
+
+        fetchYouTubeList(topic, 12) { newSongs ->
+            isLoadingMoreFeed = false
+            infiniteLoadingBar.visibility = View.GONE
+            newSongs.forEach { song ->
+                if (infiniteFeedSongs.none { it.pathOrId == song.pathOrId }) {
+                    infiniteFeedSongs.add(song)
+                    val row = LayoutInflater.from(this).inflate(R.layout.item_song, infiniteFeedContainer, false)
+                    row.findViewById<TextView>(R.id.txtSongTitle).text = song.title
+                    row.findViewById<TextView>(R.id.txtSongArtist).text = song.artist
+                    loadOnlineThumb(song.thumbUrl, row.findViewById(R.id.imgSongArt), highRes = false)
+                    row.setOnClickListener {
+                        animateBounce(it)
+                        songList = ArrayList(infiniteFeedSongs)
+                        currentIndex = infiniteFeedSongs.indexOf(song).coerceAtLeast(0)
+                        playSong(currentIndex)
+                    }
+                    infiniteFeedContainer.addView(row)
+                }
+            }
+        }
+    }
+
+    // INSTANT CACHE + LIVE REFRESH FOR FAST THUMBNAIL & TEXT LOADING
+    private fun loadHomeDashboardInstant() {
+        refreshRecentRow()
+
+        // 1. Render Cached Mixes & Trending immediately (0ms delay)
+        val cachedMixes = getCachedSongList("CACHE_MIXES")
+        if (cachedMixes.isNotEmpty()) renderMixesList(cachedMixes)
+
+        val cachedTrending = getCachedSongList("CACHE_TRENDING")
+        if (cachedTrending.isNotEmpty()) renderTrendingList(cachedTrending)
+
+        // 2. Fetch fresh songs in background and update cache
+        val lastTaste = getSharedPreferences("MIHIX_PREFS", Context.MODE_PRIVATE).getString("LAST_TASTE", "") ?: ""
+        val mixQuery = if (lastTaste.isNotEmpty()) "$lastTaste mix" else "Sinhala hit songs"
+
+        fetchYouTubeList(mixQuery, 5) { mixes ->
+            if (mixes.isNotEmpty()) {
+                saveSongListCache("CACHE_MIXES", mixes)
+                renderMixesList(mixes)
+            }
+        }
+        fetchYouTubeList("Trending Sinhala & English songs 2026", 10) { trending ->
+            if (trending.isNotEmpty()) {
+                saveSongListCache("CACHE_TRENDING", trending)
+                renderTrendingList(trending)
+            }
+        }
+        loadMoreInfiniteSongs()
+    }
+
+    private fun renderMixesList(mixes: List<Song>) {
+        mixesContainer.removeAllViews()
+        mixes.forEach { song ->
+            val row = LayoutInflater.from(this).inflate(R.layout.item_song, mixesContainer, false)
+            row.findViewById<TextView>(R.id.txtSongTitle).text = song.title
+            row.findViewById<TextView>(R.id.txtSongArtist).text = song.artist
+            loadOnlineThumb(song.thumbUrl, row.findViewById(R.id.imgSongArt), highRes = false)
+            row.setOnClickListener { animateBounce(it); songList = ArrayList(mixes); currentIndex = mixes.indexOf(song); playSong(currentIndex) }
+            mixesContainer.addView(row)
+        }
+    }
+
+    private fun renderTrendingList(trending: List<Song>) {
+        trendingContainer.removeAllViews()
+        trending.forEach { song -> trendingContainer.addView(createHorizontalCard(song, trending)) }
+    }
+
     private fun setupSoundEffectsStudio() {
         val btnOpenFx = findViewById<TextView>(R.id.btnOpenFx)
         val btnCloseFx = findViewById<LinearLayout>(R.id.btnCloseFx)
@@ -196,20 +391,14 @@ class MainActivity : Activity() {
         val btnReset = findViewById<TextView>(R.id.btnResetFx)
         val txtSub = findViewById<TextView>(R.id.txtFxSubtitle)
 
-        val sbSlowed = findViewById<SeekBar>(R.id.sbSlowed)
-        val sbSpeed = findViewById<SeekBar>(R.id.sbSpeed)
-        val sbPitch = findViewById<SeekBar>(R.id.sbPitch)
-        val sbReverb = findViewById<SeekBar>(R.id.sbReverb)
-        val sbBass = findViewById<SeekBar>(R.id.sbBass)
-        val sbDrive = findViewById<SeekBar>(R.id.sbDrive)
+        val sbSlowed = findViewById<SeekBar>(R.id.sbSlowed); val sbSpeed = findViewById<SeekBar>(R.id.sbSpeed)
+        val sbPitch = findViewById<SeekBar>(R.id.sbPitch); val sbReverb = findViewById<SeekBar>(R.id.sbReverb)
+        val sbBass = findViewById<SeekBar>(R.id.sbBass); val sbDrive = findViewById<SeekBar>(R.id.sbDrive)
         val sb8DSpeed = findViewById<SeekBar>(R.id.sb8DSpeed)
 
-        val valSlowed = findViewById<TextView>(R.id.valSlowed)
-        val valSpeed = findViewById<TextView>(R.id.valSpeed)
-        val valPitch = findViewById<TextView>(R.id.valPitch)
-        val valReverb = findViewById<TextView>(R.id.valReverb)
-        val valBass = findViewById<TextView>(R.id.valBass)
-        val valDrive = findViewById<TextView>(R.id.valDrive)
+        val valSlowed = findViewById<TextView>(R.id.valSlowed); val valSpeed = findViewById<TextView>(R.id.valSpeed)
+        val valPitch = findViewById<TextView>(R.id.valPitch); val valReverb = findViewById<TextView>(R.id.valReverb)
+        val valBass = findViewById<TextView>(R.id.valBass); val valDrive = findViewById<TextView>(R.id.valDrive)
         val val8DSpeed = findViewById<TextView>(R.id.val8DSpeed)
 
         fun syncFxUi() {
@@ -217,86 +406,38 @@ class MainActivity : Activity() {
             switchMaster.setTextColor(Color.parseColor(if (fxManager.fxEnabled) "#FF7043" else "#888888"))
             btnToggle8D.text = if (fxManager.is8DEnabled) "ON" else "OFF"
             btnToggle8D.setTextColor(Color.parseColor(if (fxManager.is8DEnabled) "#FF7043" else "#888888"))
-
-            sbSlowed.progress = ((fxManager.speed * 100).toInt() - 50).coerceIn(0, 100)
-            valSlowed.text = String.format("%.2fx", fxManager.speed)
-
-            sbSpeed.progress = ((fxManager.speed * 100).toInt() - 60).coerceIn(0, 80)
-            valSpeed.text = String.format("%.2fx", fxManager.speed)
-
-            sbPitch.progress = ((fxManager.pitch * 100).toInt() - 60).coerceIn(0, 80)
-            valPitch.text = "${((fxManager.pitch * 100).toInt() - 100) / 5} semitones"
-
-            sbReverb.progress = fxManager.reverbLevel.coerceIn(0, 100)
-            valReverb.text = "${fxManager.reverbLevel}%"
-
-            sbBass.progress = fxManager.bassLevel.coerceIn(0, 100)
-            valBass.text = "+${fxManager.bassLevel / 8} dB"
-
-            sbDrive.progress = fxManager.driveLevel.coerceIn(0, 100)
-            valDrive.text = "${fxManager.driveLevel}%"
-
-            sb8DSpeed.progress = (fxManager.turnSpeedSec - 2).coerceIn(0, 18)
-            val8DSpeed.text = "${fxManager.turnSpeedSec} s"
+            sbSlowed.progress = ((fxManager.speed * 100).toInt() - 50).coerceIn(0, 100); valSlowed.text = String.format("%.2fx", fxManager.speed)
+            sbSpeed.progress = ((fxManager.speed * 100).toInt() - 60).coerceIn(0, 80); valSpeed.text = String.format("%.2fx", fxManager.speed)
+            sbPitch.progress = ((fxManager.pitch * 100).toInt() - 60).coerceIn(0, 80); valPitch.text = "${((fxManager.pitch * 100).toInt() - 100) / 5} semitones"
+            sbReverb.progress = fxManager.reverbLevel.coerceIn(0, 100); valReverb.text = "${fxManager.reverbLevel}%"
+            sbBass.progress = fxManager.bassLevel.coerceIn(0, 100); valBass.text = "+${fxManager.bassLevel / 8} dB"
+            sbDrive.progress = fxManager.driveLevel.coerceIn(0, 100); valDrive.text = "${fxManager.driveLevel}%"
+            sb8DSpeed.progress = (fxManager.turnSpeedSec - 2).coerceIn(0, 18); val8DSpeed.text = "${fxManager.turnSpeedSec} s"
         }
 
         syncFxUi()
-
-        btnOpenFx.setOnClickListener {
-            try {
-                animateBounce(it)
-                syncFxUi()
-                fxSheetLayout.visibility = View.VISIBLE
-            } catch (e: Throwable) {
-                Toast.makeText(this, "FX Error: ${e.message}", Toast.LENGTH_SHORT).show()
-            }
-        }
-
+        btnOpenFx.setOnClickListener { animateBounce(it); syncFxUi(); fxSheetLayout.visibility = View.VISIBLE }
         btnCloseFx.setOnClickListener { fxSheetLayout.visibility = View.GONE }
+        switchMaster.setOnClickListener { fxManager.fxEnabled = !fxManager.fxEnabled; syncFxUi(); reapplyCurrentFx() }
+        btnToggle8D.setOnClickListener { fxManager.is8DEnabled = !fxManager.is8DEnabled; syncFxUi(); reapplyCurrentFx() }
+        btnReset.setOnClickListener { fxManager.resetToFlat(); txtSub.text = "Flat"; syncFxUi(); reapplyCurrentFx() }
 
-        switchMaster.setOnClickListener {
-            fxManager.fxEnabled = !fxManager.fxEnabled
-            syncFxUi(); reapplyCurrentFx()
-        }
-
-        btnToggle8D.setOnClickListener {
-            fxManager.is8DEnabled = !fxManager.is8DEnabled
-            syncFxUi(); reapplyCurrentFx()
-        }
-
-        btnReset.setOnClickListener {
-            fxManager.resetToFlat(); txtSub.text = "Flat"; syncFxUi(); reapplyCurrentFx()
-        }
-
-        val presetMap = mapOf(
-            R.id.presetFlat to "Flat",
-            R.id.presetBass to "Bass boost",
-            R.id.presetSlowed to "Slowed + reverb",
-            R.id.presetNightcore to "Nightcore",
-            R.id.presetLofi to "Lo-fi",
-            R.id.presetHall to "Concert hall",
-            R.id.preset8D to "8D"
-        )
-        presetMap.forEach { (id, name) ->
+        mapOf(
+            R.id.presetFlat to "Flat", R.id.presetBass to "Bass boost", R.id.presetSlowed to "Slowed + reverb",
+            R.id.presetNightcore to "Nightcore", R.id.presetLofi to "Lo-fi", R.id.presetHall to "Concert hall", R.id.preset8D to "8D"
+        ).forEach { (id, name) ->
             findViewById<TextView>(id).setOnClickListener {
-                animateBounce(it)
-                fxManager.applyPreset(name)
-                txtSub.text = name
-                syncFxUi()
-                reapplyCurrentFx()
+                animateBounce(it); fxManager.applyPreset(name); txtSub.text = name; syncFxUi(); reapplyCurrentFx()
             }
         }
 
         fun bindSlider(sb: SeekBar, onUserChange: (Int) -> Unit) {
             sb.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
-                    if (fromUser) { txtSub.text = "Custom"; onUserChange(p) }
-                }
+                override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) { if (fromUser) { txtSub.text = "Custom"; onUserChange(p) } }
                 override fun onStartTrackingTouch(s: SeekBar?) {}
                 override fun onStopTrackingTouch(s: SeekBar?) { reapplyCurrentFx() }
             })
         }
-
         bindSlider(sbSlowed) { p -> val v = (p + 50) / 100f; fxManager.speed = v; fxManager.pitch = v; valSlowed.text = String.format("%.2fx", v); valSpeed.text = String.format("%.2fx", v) }
         bindSlider(sbSpeed) { p -> val v = (p + 60) / 100f; fxManager.speed = v; valSpeed.text = String.format("%.2fx", v) }
         bindSlider(sbPitch) { p -> val v = (p + 60) / 100f; fxManager.pitch = v; valPitch.text = "${(p - 40) / 5} semitones" }
@@ -377,28 +518,6 @@ class MainActivity : Activity() {
         checkPermissionAndLoadOffline()
     }
 
-    private fun loadHomeDashboard() {
-        refreshRecentRow()
-        val lastTaste = getSharedPreferences("MIHIX_PREFS", Context.MODE_PRIVATE).getString("LAST_TASTE", "") ?: ""
-        val mixQuery = if (lastTaste.isNotEmpty()) "$lastTaste mix" else "Sinhala hit songs"
-
-        fetchYouTubeList(mixQuery, 5) { mixes ->
-            mixesContainer.removeAllViews()
-            mixes.forEach { song ->
-                val row = LayoutInflater.from(this).inflate(R.layout.item_song, mixesContainer, false)
-                row.findViewById<TextView>(R.id.txtSongTitle).text = song.title
-                row.findViewById<TextView>(R.id.txtSongArtist).text = song.artist
-                loadOnlineThumb(song.thumbUrl, row.findViewById(R.id.imgSongArt))
-                row.setOnClickListener { animateBounce(it); songList = ArrayList(mixes); currentIndex = mixes.indexOf(song); playSong(currentIndex) }
-                mixesContainer.addView(row)
-            }
-        }
-        fetchYouTubeList("Trending Sinhala & English songs 2026", 10) { trending ->
-            trendingContainer.removeAllViews()
-            trending.forEach { song -> trendingContainer.addView(createHorizontalCard(song, trending)) }
-        }
-    }
-
     private fun refreshRecentRow() {
         val recents = getRecentSongs()
         if (recents.isEmpty()) { recentSection.visibility = View.GONE; return }
@@ -416,7 +535,7 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams((145 * dp).toInt(), (145 * dp).toInt())
             scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(Color.parseColor("#222222"))
         }
-        loadOnlineThumb(song.thumbUrl, img)
+        loadOnlineThumb(song.thumbUrl, img, highRes = false)
         val title = TextView(this).apply { text = song.title; setTextColor(Color.WHITE); textSize = 13f; setTypeface(null, Typeface.BOLD); maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(0, (6 * dp).toInt(), 0, 0) }
         val artist = TextView(this).apply { text = song.artist; setTextColor(Color.parseColor("#AAAAAA")); textSize = 11f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
         card.addView(img); card.addView(title); card.addView(artist)
@@ -435,7 +554,9 @@ class MainActivity : Activity() {
                 val results = ArrayList<Song>()
                 extractVideos(JSONObject(conn.inputStream.bufferedReader().readText()), results)
                 runOnUiThread { onResult(results.take(limit)) }
-            } catch (_: Exception) {}
+            } catch (_: Exception) {
+                runOnUiThread { onResult(emptyList()) }
+            }
         }
     }
 
@@ -495,7 +616,7 @@ class MainActivity : Activity() {
 
     private fun setupSearchAndSuggestions() {
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-        findViewById<TextView>(R.id.btnOpenSearch).setOnClickListener {
+        findViewById<ImageButton>(R.id.btnOpenSearch).setOnClickListener {
             animateBounce(it); searchBarContainer.alpha = 0f; searchBarContainer.visibility = View.VISIBLE; searchBarContainer.animate().alpha(1f).setDuration(220).start()
             edtSearch.requestFocus(); imm.showSoftInput(edtSearch, InputMethodManager.SHOW_IMPLICIT)
         }
@@ -614,7 +735,8 @@ class MainActivity : Activity() {
     }
 
     override fun onBackPressed() {
-        if (fxSheetLayout.visibility == View.VISIBLE) fxSheetLayout.visibility = View.GONE
+        if (settingsOverlay.visibility == View.VISIBLE) settingsOverlay.visibility = View.GONE
+        else if (fxSheetLayout.visibility == View.VISIBLE) fxSheetLayout.visibility = View.GONE
         else if (fullPlayerLayout.visibility == View.VISIBLE) hideFullPlayerAnimated()
         else if (searchBarContainer.visibility == View.VISIBLE) { searchBarContainer.visibility = View.GONE; suggestionListView.visibility = View.GONE }
         else if (listPageContainer.visibility == View.VISIBLE) showHomeTab()
@@ -687,7 +809,7 @@ class MainActivity : Activity() {
                 val s = songList[p]
                 v.findViewById<TextView>(R.id.txtSongTitle).text = s.title; v.findViewById<TextView>(R.id.txtSongArtist).text = s.artist
                 val img = v.findViewById<ImageView>(R.id.imgSongArt); img.setImageResource(android.R.drawable.ic_media_play)
-                if (!s.isOnline) getLocalAlbumArt(s)?.let { img.setImageBitmap(it) } else loadOnlineThumb(s.thumbUrl, img)
+                if (!s.isOnline) getLocalAlbumArt(s)?.let { img.setImageBitmap(it) } else loadOnlineThumb(s.thumbUrl, img, highRes = false)
                 return v
             }
         }
@@ -720,14 +842,15 @@ class MainActivity : Activity() {
             saveRecentSong(song)
             if (homeScrollView.visibility == View.VISIBLE) refreshRecentRow()
             isOnlinePlaying = true; isPlayingNow = true; mediaPlayer?.release(); mediaPlayer = null
-            loadOnlineThumb(song.thumbUrl, imgMiniArt)
-            loadOnlineThumb(song.thumbUrl, imgFullArt) { bmp -> animateAmbientBackground(fullPlayerLayout, bmp) }
+            loadOnlineThumb(song.thumbUrl, imgMiniArt, highRes = false)
+            loadOnlineThumb(song.thumbUrl, imgFullArt, highRes = true) { bmp -> animateAmbientBackground(fullPlayerLayout, bmp) }
             setPlayIcons(true); webPlayer?.loadUrl("https://m.youtube.com/watch?v=${song.pathOrId}")
         }
     }
 
     override fun onDestroy() {
         super.onDestroy()
+        sleepTimer?.cancel()
         uiHandler.removeCallbacksAndMessages(null)
         try { stopService(Intent(this, MusicService::class.java)) } catch (_: Throwable) {}
         fxManager.release(); mediaPlayer?.release(); webPlayer?.destroy()
