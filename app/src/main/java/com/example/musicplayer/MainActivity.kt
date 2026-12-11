@@ -8,7 +8,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.os.Build
@@ -83,7 +82,6 @@ class MainActivity : Activity() {
     private lateinit var btnFullPlayPause: ImageButton
     private lateinit var seekBarVolume: SeekBar
     private lateinit var fxSheetLayout: LinearLayout
-    private lateinit var fxDynamicContainer: LinearLayout
 
     private var songList = ArrayList<Song>()
     private var suggestionList = ArrayList<String>()
@@ -98,7 +96,6 @@ class MainActivity : Activity() {
     private var isUserSeeking = false
     private var currentIndex = 0
     private var touchStartY = 0f
-    private var activeFxTab = "Tune"
     private val uiHandler = Handler(Looper.getMainLooper())
     private var suggestRunnable: Runnable? = null
     private val eqBars = ArrayList<View>()
@@ -141,7 +138,6 @@ class MainActivity : Activity() {
         btnFullPlayPause = findViewById(R.id.btnFullPlayPause)
         seekBarVolume = findViewById(R.id.seekBarVolume)
         fxSheetLayout = findViewById(R.id.fxSheetLayout)
-        fxDynamicContainer = findViewById(R.id.fxDynamicContainer)
 
         currentSongTitle.ellipsize = TextUtils.TruncateAt.MARQUEE; currentSongTitle.isSelected = true
         txtFullTitle.ellipsize = TextUtils.TruncateAt.MARQUEE; txtFullTitle.isSelected = true
@@ -165,7 +161,7 @@ class MainActivity : Activity() {
             updateHqUi()
             if (isOnlinePlaying) {
                 val q = if (isHighQuality) "'hd720', 'hd1080'" else "'small', 'medium'"
-                webPlayer?.evaluateJavascript("var p=document.getElementById('movie_player');if(p&&p.setPlaybackQualityRange)p.setPlaybackQualityRange($q);", null)
+                webPlayer?.evaluateJavascript("try{var p=document.getElementById('movie_player');if(p&&p.setPlaybackQualityRange)p.setPlaybackQualityRange($q);}catch(e){}", null)
             }
             Toast.makeText(this, if (isHighQuality) "HQ Audio ON" else "HQ Audio OFF", Toast.LENGTH_SHORT).show()
         }
@@ -175,6 +171,7 @@ class MainActivity : Activity() {
         }
 
         setupMobileWebPlayer()
+        loadHomeDashboard()
         loadHomeDashboard()
         startProgressUpdater()
 
@@ -194,169 +191,126 @@ class MainActivity : Activity() {
     private fun setupSoundEffectsStudio() {
         val btnOpenFx = findViewById<TextView>(R.id.btnOpenFx)
         val btnCloseFx = findViewById<LinearLayout>(R.id.btnCloseFx)
-        val switchMaster = findViewById<Switch>(R.id.switchMasterFx)
+        val switchMaster = findViewById<TextView>(R.id.switchMasterFx)
+        val btnToggle8D = findViewById<TextView>(R.id.btnToggle8D)
         val btnReset = findViewById<TextView>(R.id.btnResetFx)
-        val presetsContainer = findViewById<LinearLayout>(R.id.fxPresetsContainer)
-        val tab8D = findViewById<TextView>(R.id.tab8D)
-        val tabTune = findViewById<TextView>(R.id.tabTune)
-        val tabEq = findViewById<TextView>(R.id.tabEq)
+        val txtSub = findViewById<TextView>(R.id.txtFxSubtitle)
 
-        switchMaster.isChecked = fxManager.fxEnabled
-        switchMaster.setOnCheckedChangeListener { _, checked ->
-            fxManager.fxEnabled = checked
-            reapplyCurrentFx()
+        val sbSlowed = findViewById<SeekBar>(R.id.sbSlowed)
+        val sbSpeed = findViewById<SeekBar>(R.id.sbSpeed)
+        val sbPitch = findViewById<SeekBar>(R.id.sbPitch)
+        val sbReverb = findViewById<SeekBar>(R.id.sbReverb)
+        val sbBass = findViewById<SeekBar>(R.id.sbBass)
+        val sbDrive = findViewById<SeekBar>(R.id.sbDrive)
+        val sb8DSpeed = findViewById<SeekBar>(R.id.sb8DSpeed)
+
+        val valSlowed = findViewById<TextView>(R.id.valSlowed)
+        val valSpeed = findViewById<TextView>(R.id.valSpeed)
+        val valPitch = findViewById<TextView>(R.id.valPitch)
+        val valReverb = findViewById<TextView>(R.id.valReverb)
+        val valBass = findViewById<TextView>(R.id.valBass)
+        val valDrive = findViewById<TextView>(R.id.valDrive)
+        val val8DSpeed = findViewById<TextView>(R.id.val8DSpeed)
+
+        fun syncFxUi() {
+            switchMaster.text = if (fxManager.fxEnabled) "ON" else "OFF"
+            switchMaster.setTextColor(Color.parseColor(if (fxManager.fxEnabled) "#FF7043" else "#888888"))
+            btnToggle8D.text = if (fxManager.is8DEnabled) "ON" else "OFF"
+            btnToggle8D.setTextColor(Color.parseColor(if (fxManager.is8DEnabled) "#FF7043" else "#888888"))
+
+            sbSlowed.progress = ((fxManager.speed * 100).toInt() - 50).coerceIn(0, 100)
+            valSlowed.text = String.format("%.2fx", fxManager.speed)
+
+            sbSpeed.progress = ((fxManager.speed * 100).toInt() - 60).coerceIn(0, 80)
+            valSpeed.text = String.format("%.2fx", fxManager.speed)
+
+            sbPitch.progress = ((fxManager.pitch * 100).toInt() - 60).coerceIn(0, 80)
+            valPitch.text = "${((fxManager.pitch * 100).toInt() - 100) / 5} semitones"
+
+            sbReverb.progress = fxManager.reverbLevel.coerceIn(0, 100)
+            valReverb.text = "${fxManager.reverbLevel}%"
+
+            sbBass.progress = fxManager.bassLevel.coerceIn(0, 100)
+            valBass.text = "+${fxManager.bassLevel / 8} dB"
+
+            sbDrive.progress = fxManager.driveLevel.coerceIn(0, 100)
+            valDrive.text = "${fxManager.driveLevel}%"
+
+            sb8DSpeed.progress = (fxManager.turnSpeedSec - 2).coerceIn(0, 18)
+            val8DSpeed.text = "${fxManager.turnSpeedSec} s"
+        }
+
+        syncFxUi()
+
+        btnOpenFx.setOnClickListener {
+            try {
+                animateBounce(it)
+                syncFxUi()
+                fxSheetLayout.visibility = View.VISIBLE
+            } catch (e: Throwable) {
+                Toast.makeText(this, "FX Error: ${e.message}", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        btnCloseFx.setOnClickListener { fxSheetLayout.visibility = View.GONE }
+
+        switchMaster.setOnClickListener {
+            fxManager.fxEnabled = !fxManager.fxEnabled
+            syncFxUi(); reapplyCurrentFx()
+        }
+
+        btnToggle8D.setOnClickListener {
+            fxManager.is8DEnabled = !fxManager.is8DEnabled
+            syncFxUi(); reapplyCurrentFx()
         }
 
         btnReset.setOnClickListener {
-            fxManager.resetToFlat()
-            findViewById<TextView>(R.id.txtFxSubtitle).text = "Flat"
-            renderFxTab()
-            reapplyCurrentFx()
+            fxManager.resetToFlat(); txtSub.text = "Flat"; syncFxUi(); reapplyCurrentFx()
         }
 
-        btnOpenFx.setOnClickListener {
-            animateBounce(it)
-            fxSheetLayout.translationY = resources.displayMetrics.heightPixels.toFloat()
-            fxSheetLayout.visibility = View.VISIBLE
-            fxSheetLayout.animate().translationY(0f).setDuration(300).setInterpolator(DecelerateInterpolator()).start()
-            renderFxTab()
-        }
-
-        btnCloseFx.setOnClickListener {
-            fxSheetLayout.animate().translationY(resources.displayMetrics.heightPixels.toFloat()).setDuration(250)
-                .withEndAction { fxSheetLayout.visibility = View.GONE }.start()
-        }
-
-        val presets = listOf("Flat", "Bass boost", "Slowed + reverb", "Nightcore", "Lo-fi", "Concert hall", "8D")
-        val dp = resources.displayMetrics.density
-        presets.forEach { name ->
-            val pill = TextView(this).apply {
-                text = name; setTextColor(Color.WHITE); textSize = 13f
-                setPadding((14 * dp).toInt(), (8 * dp).toInt(), (14 * dp).toInt(), (8 * dp).toInt())
-                background = GradientDrawable().apply { setColor(Color.parseColor("#2A2A2A")); cornerRadius = 20 * dp }
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = (8 * dp).toInt() }
-                setOnClickListener {
-                    animateBounce(this)
-                    fxManager.applyPreset(name)
-                    switchMaster.isChecked = true
-                    findViewById<TextView>(R.id.txtFxSubtitle).text = name
-                    if (name == "8D") activeFxTab = "8D"
-                    updateFxTabsUi(tab8D, tabTune, tabEq)
-                    renderFxTab()
-                    reapplyCurrentFx()
-                }
-            }
-            presetsContainer.addView(pill)
-        }
-
-        tab8D.setOnClickListener { activeFxTab = "8D"; updateFxTabsUi(tab8D, tabTune, tabEq); renderFxTab() }
-        tabTune.setOnClickListener { activeFxTab = "Tune"; updateFxTabsUi(tab8D, tabTune, tabEq); renderFxTab() }
-        tabEq.setOnClickListener { activeFxTab = "Equalizer"; updateFxTabsUi(tab8D, tabTune, tabEq); renderFxTab() }
-    }
-
-    private fun updateFxTabsUi(t8d: TextView, tTune: TextView, tEq: TextView) {
-        listOf(t8d to "8D", tTune to "Tune", tEq to "Equalizer").forEach { (tv, name) ->
-            if (activeFxTab == name) {
-                tv.setBackgroundColor(Color.parseColor("#3A3A3A")); tv.setTextColor(Color.WHITE)
-            } else {
-                tv.setBackgroundColor(Color.TRANSPARENT); tv.setTextColor(Color.parseColor("#AAAAAA"))
+        val presetMap = mapOf(
+            R.id.presetFlat to "Flat",
+            R.id.presetBass to "Bass boost",
+            R.id.presetSlowed to "Slowed + reverb",
+            R.id.presetNightcore to "Nightcore",
+            R.id.presetLofi to "Lo-fi",
+            R.id.presetHall to "Concert hall",
+            R.id.preset8D to "8D"
+        )
+        presetMap.forEach { (id, name) ->
+            findViewById<TextView>(id).setOnClickListener {
+                animateBounce(it)
+                fxManager.applyPreset(name)
+                txtSub.text = name
+                syncFxUi()
+                reapplyCurrentFx()
             }
         }
-    }
 
-    private fun renderFxTab() {
-        fxDynamicContainer.removeAllViews()
-        val dp = resources.displayMetrics.density
-        when (activeFxTab) {
-            "Tune" -> {
-                addFxSlider("Slowed / sped up", 50, 150, (fxManager.speed * 100).toInt(), { "${it / 100f}x" }) {
-                    fxManager.speed = it / 100f; fxManager.pitch = it / 100f; reapplyCurrentFx()
-                }
-                addFxSlider("Speed (same pitch)", 60, 140, (fxManager.speed * 100).toInt(), { "${it / 100f}x" }) {
-                    fxManager.speed = it / 100f; reapplyCurrentFx()
-                }
-                addFxSlider("Pitch", 60, 140, (fxManager.pitch * 100).toInt(), { "${((it - 100) / 5)} semitones" }) {
-                    fxManager.pitch = it / 100f; reapplyCurrentFx()
-                }
-                addFxSlider("Reverb", 0, 100, fxManager.reverbLevel, { "$it%" }) {
-                    fxManager.reverbLevel = it; reapplyCurrentFx()
-                }
-                addFxSlider("Bass boost", 0, 100, fxManager.bassLevel, { "+${it / 8} dB" }) {
-                    fxManager.bassLevel = it; reapplyCurrentFx()
-                }
-                addFxSlider("Drive", 0, 100, fxManager.driveLevel, { "$it%" }) {
-                    fxManager.driveLevel = it; reapplyCurrentFx()
-                }
-                addFxSlider("Stereo width", 0, 100, fxManager.stereoWidth, { "$it%" }) {
-                    fxManager.stereoWidth = it; reapplyCurrentFx()
-                }
-            }
-            "8D" -> {
-                val info = TextView(this).apply {
-                    text = "🎧 Made for headphones. Toggle 8D Surround rotation below:"
-                    setTextColor(Color.parseColor("#CCCCCC")); textSize = 13f; gravity = Gravity.CENTER
-                    setPadding(0, (12 * dp).toInt(), 0, (16 * dp).toInt())
-                }
-                val toggle8D = Switch(this).apply {
-                    text = "8D Surround Audio   "; setTextColor(Color.WHITE); textSize = 15f
-                    isChecked = fxManager.is8DEnabled
-                    setOnCheckedChangeListener { _, checked -> fxManager.is8DEnabled = checked; reapplyCurrentFx() }
-                }
-                fxDynamicContainer.addView(info); fxDynamicContainer.addView(toggle8D)
-                addFxSlider("Speed of the turn", 2, 20, fxManager.turnSpeedSec, { "$it s a turn" }) {
-                    fxManager.turnSpeedSec = it
-                }
-            }
-            "Equalizer" -> {
-                val freqs = listOf("60Hz", "230Hz", "910Hz", "3.6kHz", "14kHz")
-                val bands = fxManager.eqBands
-                freqs.forEachIndexed { idx, label ->
-                    val cur = bands.getOrElse(idx) { 0 } + 10
-                    addFxSlider("Band $label", 0, 20, cur, { "${it - 10} dB" }) { v ->
-                        val arr = fxManager.eqBands.copyOf(5)
-                        arr[idx] = v - 10
-                        fxManager.eqBands = arr
-                        reapplyCurrentFx()
-                    }
-                }
-            }
-        }
-    }
-
-    private fun addFxSlider(label: String, min: Int, max: Int, current: Int, formatVal: (Int) -> String, onChange: (Int) -> Unit) {
-        val dp = resources.displayMetrics.density
-        val row = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, (6 * dp).toInt(), 0, (10 * dp).toInt()) }
-        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val tvTitle = TextView(this).apply { text = label; setTextColor(Color.WHITE); textSize = 14f; layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) }
-        val tvVal = TextView(this).apply { text = formatVal(current); setTextColor(Color.parseColor("#FF7043")); textSize = 13f }
-        top.addView(tvTitle); top.addView(tvVal)
-
-        val sb = SeekBar(this).apply {
-            this.max = max - min
-            progress = (current - min).coerceIn(0, max - min)
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+        fun bindSlider(sb: SeekBar, onUserChange: (Int) -> Unit) {
+            sb.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
-                    val actual = p + min
-                    tvVal.text = formatVal(actual)
-                    if (fromUser) {
-                        findViewById<TextView>(R.id.txtFxSubtitle).text = "Custom"
-                        onChange(actual)
-                    }
+                    if (fromUser) { txtSub.text = "Custom"; onUserChange(p) }
                 }
                 override fun onStartTrackingTouch(s: SeekBar?) {}
-                override fun onStopTrackingTouch(s: SeekBar?) {}
+                override fun onStopTrackingTouch(s: SeekBar?) { reapplyCurrentFx() }
             })
         }
-        row.addView(top); row.addView(sb)
-        fxDynamicContainer.addView(row)
+
+        bindSlider(sbSlowed) { p -> val v = (p + 50) / 100f; fxManager.speed = v; fxManager.pitch = v; valSlowed.text = String.format("%.2fx", v); valSpeed.text = String.format("%.2fx", v) }
+        bindSlider(sbSpeed) { p -> val v = (p + 60) / 100f; fxManager.speed = v; valSpeed.text = String.format("%.2fx", v) }
+        bindSlider(sbPitch) { p -> val v = (p + 60) / 100f; fxManager.pitch = v; valPitch.text = "${(p - 40) / 5} semitones" }
+        bindSlider(sbReverb) { p -> fxManager.reverbLevel = p; valReverb.text = "$p%" }
+        bindSlider(sbBass) { p -> fxManager.bassLevel = p; valBass.text = "+${p / 8} dB" }
+        bindSlider(sbDrive) { p -> fxManager.driveLevel = p; valDrive.text = "$p%" }
+        bindSlider(sb8DSpeed) { p -> fxManager.turnSpeedSec = p + 2; val8DSpeed.text = "${p + 2} s" }
     }
 
     private fun reapplyCurrentFx() {
-        if (!isOnlinePlaying && mediaPlayer != null) {
-            fxManager.applyToOffline(mediaPlayer!!)
-        } else if (isOnlinePlaying) {
-            fxManager.applyToOnline(webPlayer)
-        }
+        try {
+            if (!isOnlinePlaying && mediaPlayer != null) fxManager.applyToOffline(mediaPlayer!!)
+            else if (isOnlinePlaying) fxManager.applyToOnline(webPlayer)
+        } catch (_: Throwable) {}
     }
 
     private fun setupMiniEqualizerBars() {
@@ -513,7 +467,7 @@ class MainActivity : Activity() {
                     val maxSys = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
                     audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, (percent * maxSys) / 100, 0)
                     val volFloat = percent / 100.0f
-                    if (isOnlinePlaying) webPlayer?.evaluateJavascript("var v=document.querySelector('video');if(v){v.muted=false;v.volume=$volFloat;}", null)
+                    if (isOnlinePlaying) webPlayer?.evaluateJavascript("try{var v=document.querySelector('video');if(v){v.muted=false;v.volume=$volFloat;}}catch(e){}", null)
                     else mediaPlayer?.setVolume(volFloat, volFloat)
                 }
             }
@@ -532,7 +486,7 @@ class MainActivity : Activity() {
             override fun onStartTrackingTouch(sb: SeekBar?) { isUserSeeking = true }
             override fun onStopTrackingTouch(sb: SeekBar?) {
                 val sec = sb?.progress ?: 0
-                if (isOnlinePlaying) webPlayer?.evaluateJavascript("(function(){var p=document.getElementById('movie_player');if(p&&p.seekTo)p.seekTo($sec,true);var v=document.querySelector('video');if(v){v.currentTime=$sec;v.play();}})();", null)
+                if (isOnlinePlaying) webPlayer?.evaluateJavascript("try{var p=document.getElementById('movie_player');if(p&&p.seekTo)p.seekTo($sec,true);var v=document.querySelector('video');if(v){v.currentTime=$sec;v.play();}}catch(e){}", null)
                 else mediaPlayer?.seekTo(sec * 1000)
                 uiHandler.postDelayed({ isUserSeeking = false }, 1200)
             }
@@ -557,7 +511,7 @@ class MainActivity : Activity() {
                 val q = edtSearch.text.toString().trim()
                 if (q.isNotEmpty()) { suggestionListView.visibility = View.GONE; imm.hideSoftInputFromWindow(edtSearch.windowToken, 0); searchYouTubeDirect(q) }
                 true
-                 } else false
+            } else false
         }
         edtSearch.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
@@ -611,7 +565,7 @@ class MainActivity : Activity() {
                         val cur = (mediaPlayer?.currentPosition ?: 0) / 1000; val dur = (mediaPlayer?.duration ?: 0) / 1000
                         if (dur > 0) updateTimeUi(cur, dur)
                     } else if (isOnlinePlaying && isPlayingNow) {
-                        webPlayer?.evaluateJavascript("(function(){var p=document.getElementById('movie_player');if(p&&p.getCurrentTime&&p.getDuration){return Math.floor(p.getCurrentTime())+':'+Math.floor(p.getDuration());}var v=document.querySelector('video');return v&&v.duration?Math.floor(v.currentTime)+':'+Math.floor(v.duration):'';})();") { res ->
+                        webPlayer?.evaluateJavascript("try{(function(){var p=document.getElementById('movie_player');if(p&&p.getCurrentTime&&p.getDuration){return Math.floor(p.getCurrentTime())+':'+Math.floor(p.getDuration());}var v=document.querySelector('video');return v&&v.duration?Math.floor(v.currentTime)+':'+Math.floor(v.duration):'';})();}catch(e){'';}") { res ->
                             val clean = res?.replace("\"", "") ?: ""
                             if (clean.contains(":")) {
                                 val p = clean.split(":"); val cur = p[0].toIntOrNull() ?: 0; val dur = p[1].toIntOrNull() ?: 0
@@ -636,10 +590,10 @@ class MainActivity : Activity() {
         if (songList.isEmpty()) return
         if (isOnlinePlaying) {
             if (isPlayingNow) {
-                webPlayer?.evaluateJavascript("var p=document.getElementById('movie_player');if(p&&p.pauseVideo)p.pauseVideo();document.querySelectorAll('video').forEach(v => v.pause());", null)
+                webPlayer?.evaluateJavascript("try{var p=document.getElementById('movie_player');if(p&&p.pauseVideo)p.pauseVideo();document.querySelectorAll('video').forEach(v => v.pause());}catch(e){}", null)
                 isPlayingNow = false; setPlayIcons(false)
             } else {
-                webPlayer?.evaluateJavascript("var p=document.getElementById('movie_player');if(p&&p.playVideo)p.playVideo();document.querySelectorAll('video').forEach(v => { v.muted=false; v.play(); });", null)
+                webPlayer?.evaluateJavascript("try{var p=document.getElementById('movie_player');if(p&&p.playVideo)p.playVideo();document.querySelectorAll('video').forEach(v => { v.muted=false; v.play(); });}catch(e){}", null)
                 isPlayingNow = true; setPlayIcons(true)
             }
         } else {
@@ -685,8 +639,7 @@ class MainActivity : Activity() {
                     super.onPageFinished(view, url)
                     if (url != null && url.contains("watch?v=")) {
                         val qRange = if (isHighQuality) "'hd720', 'hd1080'" else "'small', 'medium'"
-                        view?.evaluateJavascript("(function(){Object.defineProperty(document,'hidden',{get:function(){return false;}});Object.defineProperty(document,'visibilityState',{get:function(){return 'visible';}});document.addEventListener('visibilitychange',function(e){e.stopImmediatePropagation();},true);var a=0,t=setInterval(function(){a++;var p=document.getElementById('movie_player');if(p&&p.setPlaybackQualityRange)p.setPlaybackQualityRange($qRange);var v=document.querySelector('video');if(v){v.muted=false;if(v.paused)v.play();}var u=document.querySelector('.ytp-unmute');if(u)u.click();if(a>15)clearInterval(t);},400);})();", null)
-                        // Automatically apply saved Sound Effects to every new online song
+                        view?.evaluateJavascript("try{(function(){Object.defineProperty(document,'hidden',{get:function(){return false;}});Object.defineProperty(document,'visibilityState',{get:function(){return 'visible';}});document.addEventListener('visibilitychange',function(e){e.stopImmediatePropagation();},true);var a=0,t=setInterval(function(){a++;var p=document.getElementById('movie_player');if(p&&p.setPlaybackQualityRange)p.setPlaybackQualityRange($qRange);var v=document.querySelector('video');if(v){v.muted=false;if(v.paused)v.play();}var u=document.querySelector('.ytp-unmute');if(u)u.click();if(a>15)clearInterval(t);},400);})();}catch(e){}", null)
                         uiHandler.postDelayed({ fxManager.applyToOnline(view) }, 1800)
                         uiHandler.postDelayed({ fxManager.applyToOnline(view) }, 3500)
                     }
@@ -747,14 +700,15 @@ class MainActivity : Activity() {
         seekBarTime.progress = 0; txtCurrentTime.text = "0:00"; txtRemainingTime.text = "-0:00"
         animateArtworkTransition()
 
-        val intent = Intent(this, MusicService::class.java).putExtra("TITLE", song.title).putExtra("ARTIST", song.artist)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
+        try {
+            val intent = Intent(this, MusicService::class.java).putExtra("TITLE", song.title).putExtra("ARTIST", song.artist)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
+        } catch (_: Throwable) {}
 
         if (!song.isOnline) {
             isOnlinePlaying = false; webPlayer?.loadUrl("about:blank"); mediaPlayer?.release()
             mediaPlayer = MediaPlayer().apply {
                 setDataSource(song.pathOrId); prepare(); start()
-                // Auto-apply saved Sound Effects (Slowed, Speed, Pitch, Bass, Reverb, 8D, EQ)
                 fxManager.applyToOffline(this)
                 setOnCompletionListener { playNextSong() }
             }
@@ -775,7 +729,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         super.onDestroy()
         uiHandler.removeCallbacksAndMessages(null)
-        stopService(Intent(this, MusicService::class.java))
+        try { stopService(Intent(this, MusicService::class.java)) } catch (_: Throwable) {}
         fxManager.release(); mediaPlayer?.release(); webPlayer?.destroy()
     }
 }
