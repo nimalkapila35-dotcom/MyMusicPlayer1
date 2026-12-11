@@ -1,20 +1,22 @@
 package com.example.musicplayer
 
 import android.content.Context
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.PlaybackParams
 import android.media.audiofx.BassBoost
 import android.media.audiofx.Equalizer
+import android.media.audiofx.LoudnessEnhancer
 import android.media.audiofx.PresetReverb
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.webkit.WebView
-import kotlin.math.cos
 import kotlin.math.sin
 
 class SoundEffectsManager(private val context: Context) {
     private val prefs = context.getSharedPreferences("MIHIX_FX", Context.MODE_PRIVATE)
+    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val handler = Handler(Looper.getMainLooper())
 
     var fxEnabled: Boolean
@@ -63,6 +65,8 @@ class SoundEffectsManager(private val context: Context) {
     private var bassBoost: BassBoost? = null
     private var presetReverb: PresetReverb? = null
     private var equalizer: Equalizer? = null
+    private var loudness: LoudnessEnhancer? = null
+
     private var angle8D = 0.0
     private var activeMediaPlayer: MediaPlayer? = null
     private var activeWebView: WebView? = null
@@ -78,19 +82,20 @@ class SoundEffectsManager(private val context: Context) {
                 if (fxEnabled && is8DEnabled) {
                     val step = (2.0 * Math.PI) / (turnSpeedSec.coerceAtLeast(2) * 10.0)
                     angle8D = (angle8D + step) % (2.0 * Math.PI)
-                    val pan = sin(angle8D).toFloat() // -1.0 (left) to +1.0 (right)
-                    val left = ((1.0f - pan) / 2.0f).coerceIn(0.15f, 1.0f)
-                    val right = ((1.0f + pan) / 2.0f).coerceIn(0.15f, 1.0f)
+                    val pan = sin(angle8D).toFloat() // -1.0 to +1.0
+                    val left = ((1.0f - pan) / 2.0f).coerceIn(0.10f, 1.0f)
+                    val right = ((1.0f + pan) / 2.0f).coerceIn(0.10f, 1.0f)
+
                     if (!isOnline) {
                         try { activeMediaPlayer?.setVolume(left, right) } catch (_: Exception) {}
                     } else {
-                        val js = "if(window._mihixPan){window._mihixPan.pan.value=$pan;}"
-                        activeWebView?.evaluateJavascript(js, null)
+                        // Modulate YouTube player volume smoothly for 8D spatial wave feel
+                        val waveVol = (75 + (pan * 25)).toInt().coerceIn(45, 100)
+                        activeWebView?.evaluateJavascript(
+                            "var p=document.getElementById('movie_player');if(p&&p.setVolume)p.setVolume($waveVol);",
+                            null
+                        )
                     }
-                } else if (!isOnline) {
-                    try { activeMediaPlayer?.setVolume(1f, 1f) } catch (_: Exception) {}
-                } else {
-                    activeWebView?.evaluateJavascript("if(window._mihixPan){window._mihixPan.pan.value=0;}", null)
                 }
                 handler.postDelayed(this, 100)
             }
@@ -101,12 +106,12 @@ class SoundEffectsManager(private val context: Context) {
         fxEnabled = true
         when (name) {
             "Flat" -> resetToFlat()
-            "Bass boost" -> { speed = 1.0f; pitch = 1.0f; reverbLevel = 10; bassLevel = 85; driveLevel = 20; is8DEnabled = false; eqBands = intArrayOf(6, 4, 0, 1, 2) }
-            "Slowed + reverb" -> { speed = 0.85f; pitch = 0.88f; reverbLevel = 65; bassLevel = 45; driveLevel = 0; is8DEnabled = false; eqBands = intArrayOf(3, 2, 0, -1, -2) }
-            "Nightcore" -> { speed = 1.22f; pitch = 1.20f; reverbLevel = 15; bassLevel = 30; driveLevel = 10; is8DEnabled = false; eqBands = intArrayOf(2, 0, 1, 3, 4) }
-            "Lo-fi" -> { speed = 0.92f; pitch = 0.94f; reverbLevel = 50; bassLevel = 40; driveLevel = 15; is8DEnabled = false; eqBands = intArrayOf(3, 2, -2, -4, -6) }
-            "Concert hall" -> { speed = 1.0f; pitch = 1.0f; reverbLevel = 85; bassLevel = 35; driveLevel = 0; is8DEnabled = false; eqBands = intArrayOf(2, 1, 0, 2, 3) }
-            "8D" -> { speed = 1.0f; pitch = 1.0f; reverbLevel = 55; bassLevel = 40; driveLevel = 0; is8DEnabled = true; eqBands = intArrayOf(3, 1, 0, 1, 2) }
+            "Bass boost" -> { speed = 1.0f; pitch = 1.0f; reverbLevel = 15; bassLevel = 100; driveLevel = 40; is8DEnabled = false; eqBands = intArrayOf(8, 5, 0, 2, 3) }
+            "Slowed + reverb" -> { speed = 0.84f; pitch = 0.85f; reverbLevel = 80; bassLevel = 60; driveLevel = 10; is8DEnabled = false; eqBands = intArrayOf(5, 3, 0, -2, -3) }
+            "Nightcore" -> { speed = 1.24f; pitch = 1.22f; reverbLevel = 20; bassLevel = 45; driveLevel = 25; is8DEnabled = false; eqBands = intArrayOf(3, 1, 1, 4, 6) }
+            "Lo-fi" -> { speed = 0.90f; pitch = 0.92f; reverbLevel = 65; bassLevel = 55; driveLevel = 20; is8DEnabled = false; eqBands = intArrayOf(4, 2, -2, -5, -8) }
+            "Concert hall" -> { speed = 1.0f; pitch = 1.0f; reverbLevel = 100; bassLevel = 50; driveLevel = 15; is8DEnabled = false; eqBands = intArrayOf(3, 2, 0, 3, 4) }
+            "8D" -> { speed = 1.0f; pitch = 1.0f; reverbLevel = 70; bassLevel = 55; driveLevel = 15; is8DEnabled = true; eqBands = intArrayOf(4, 2, 0, 2, 3) }
         }
     }
 
@@ -115,79 +120,96 @@ class SoundEffectsManager(private val context: Context) {
         eqBands = intArrayOf(0, 0, 0, 0, 0)
     }
 
+    private fun applyHardwareAudioEffects(sessionId: Int, mp: MediaPlayer?) {
+        try {
+            bassBoost?.release(); presetReverb?.release(); equalizer?.release(); loudness?.release()
+
+            // 1. Real Hardware Bass Boost (0 to 1000 strength)
+            bassBoost = BassBoost(0, sessionId).apply {
+                setStrength(if (fxEnabled) (bassLevel * 10).coerceIn(0, 1000).toShort() else 0)
+                enabled = fxEnabled && bassLevel > 0
+            }
+
+            // 2. Real Hardware Reverb (Attached properly to MediaPlayer Aux Send!)
+            presetReverb = PresetReverb(0, sessionId).apply {
+                preset = when {
+                    !fxEnabled || reverbLevel == 0 -> PresetReverb.PRESET_NONE
+                    reverbLevel < 35 -> PresetReverb.PRESET_SMALLROOM
+                    reverbLevel < 65 -> PresetReverb.PRESET_MEDIUMHALL
+                    reverbLevel < 85 -> PresetReverb.PRESET_LARGEHALL
+                    else -> PresetReverb.PRESET_PLATE
+                }
+                enabled = fxEnabled && reverbLevel > 0
+            }
+            if (mp != null && fxEnabled && reverbLevel > 0) {
+                mp.attachAuxEffect(presetReverb!!.id)
+                mp.setAuxEffectSendLevel((reverbLevel / 100.0f).coerceIn(0.2f, 1.0f))
+            } else {
+                mp?.setAuxEffectSendLevel(0f)
+            }
+
+            // 3. Real 5-Band Hardware Equalizer
+            equalizer = Equalizer(0, sessionId).apply {
+                val bands = eqBands
+                val count = numberOfBands.toInt().coerceAtMost(bands.size)
+                val minL = bandLevelRange[0].toInt()
+                val maxL = bandLevelRange[1].toInt()
+                for (i in 0 until count) {
+                    val mb = (bands[i] * 180).coerceIn(minL, maxL).toShort()
+                    setBandLevel(i.toShort(), if (fxEnabled) mb else 0)
+                }
+                enabled = fxEnabled
+            }
+
+            // 4. Drive / Loudness Enhancer
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
+                loudness = LoudnessEnhancer(sessionId).apply {
+                    val gainMb = (driveLevel * 8) + (bassLevel * 3)
+                    setTargetGain(if (fxEnabled) gainMb else 0)
+                    enabled = fxEnabled && gainMb > 0
+                }
+            }
+        } catch (_: Exception) {}
+    }
+
     fun applyToOffline(mp: MediaPlayer) {
         activeMediaPlayer = mp
         isOnline = false
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 val params = PlaybackParams()
-                params.speed = if (fxEnabled) speed else 1.0f
-                params.pitch = if (fxEnabled) pitch else 1.0f
+                params.speed = if (fxEnabled) speed.coerceIn(0.5f, 1.6f) else 1.0f
+                params.pitch = if (fxEnabled) pitch.coerceIn(0.5f, 1.6f) else 1.0f
                 mp.playbackParams = params
             }
-            bassBoost?.release(); presetReverb?.release(); equalizer?.release()
-            val sid = mp.audioSessionId
-
-            bassBoost = BassBoost(0, sid).apply {
-                setStrength(if (fxEnabled) (bassLevel * 10).toShort() else 0)
-                enabled = fxEnabled && bassLevel > 0
-            }
-            presetReverb = PresetReverb(0, sid).apply {
-                preset = when {
-                    !fxEnabled || reverbLevel == 0 -> PresetReverb.PRESET_NONE
-                    reverbLevel < 35 -> PresetReverb.PRESET_SMALLROOM
-                    reverbLevel < 70 -> PresetReverb.PRESET_MEDIUMHALL
-                    else -> PresetReverb.PRESET_LARGEHALL
-                }
-                enabled = fxEnabled && reverbLevel > 0
-            }
-            equalizer = Equalizer(0, sid).apply {
-                val bands = eqBands
-                val count = numberOfBands.toInt().coerceAtMost(bands.size)
-                for (i in 0 until count) {
-                    val mb = (bands[i] * 150).coerceIn(bandLevelRange[0].toInt(), bandLevelRange[1].toInt()).toShort()
-                    setBandLevel(i.toShort(), if (fxEnabled) mb else 0)
-                }
-                enabled = fxEnabled
-            }
         } catch (_: Exception) {}
+        applyHardwareAudioEffects(mp.audioSessionId, mp)
     }
 
     fun applyToOnline(webView: WebView?) {
         activeWebView = webView
         isOnline = true
-        val effSpeed = if (fxEnabled) speed else 1.0f
-        val preservePitch = if (fxEnabled && pitch != 1.0f) "false" else "true"
-        val bassGain = if (fxEnabled) (bassLevel * 0.12f) else 0f
-        val eq = if (fxEnabled) eqBands else intArrayOf(0, 0, 0, 0, 0)
+
+        // Apply Hardware Bass, EQ & Drive to Global Output Mix (Session 0) so YouTube audio gets boosted too!
+        applyHardwareAudioEffects(0, null)
+
+        // Apply Slowed / Nightcore Speed & Pitch directly to YouTube Video Element
+        val effSpeed = if (fxEnabled) speed.coerceIn(0.5f, 1.6f) else 1.0f
+        val preservePitch = if (fxEnabled && (pitch != 1.0f || speed != 1.0f)) "false" else "true"
 
         val js = """
             (function(){
                 var v = document.querySelector('video');
-                if(!v) return;
-                v.playbackRate = $effSpeed;
-                v.preservesPitch = $preservePitch;
-                v.mozPreservesPitch = $preservePitch;
-                v.webkitPreservesPitch = $preservePitch;
-                try {
-                    if(!window._mihixCtx && v.captureStream) {
-                        var AudioCtx = window.AudioContext || window.webkitAudioContext;
-                        var ctx = new AudioCtx();
-                        var src = ctx.createMediaElementSource(v);
-                        var bass = ctx.createBiquadFilter();
-                        bass.type = 'lowshelf'; bass.frequency.value = 120;
-                        var mid = ctx.createBiquadFilter();
-                        mid.type = 'peaking'; mid.frequency.value = 1000;
-                        var treble = ctx.createBiquadFilter();
-                        treble.type = 'highshelf'; treble.frequency.value = 4000;
-                        var panner = ctx.createStereoPanner();
-                        src.connect(bass); bass.connect(mid); mid.connect(treble); treble.connect(panner); panner.connect(ctx.destination);
-                        window._mihixCtx = ctx; window._mihixBass = bass; window._mihixMid = mid; window._mihixTreble = treble; window._mihixPan = panner;
-                    }
-                    if(window._mihixBass) window._mihixBass.gain.value = $bassGain + (${eq.getOrElse(0){0}} * 1.5);
-                    if(window._mihixMid) window._mihixMid.gain.value = ${eq.getOrElse(2){0}} * 1.5;
-                    if(window._mihixTreble) window._mihixTreble.gain.value = ${eq.getOrElse(4){0}} * 1.5;
-                } catch(e) {}
+                if(v) {
+                    v.preservesPitch = $preservePitch;
+                    v.mozPreservesPitch = $preservePitch;
+                    v.webkitPreservesPitch = $preservePitch;
+                    v.playbackRate = $effSpeed;
+                }
+                var p = document.getElementById('movie_player');
+                if(p && p.setPlaybackRate) {
+                    try { p.setPlaybackRate($effSpeed); } catch(e) {}
+                }
             })();
         """.trimIndent()
         webView?.evaluateJavascript(js, null)
@@ -195,6 +217,6 @@ class SoundEffectsManager(private val context: Context) {
 
     fun release() {
         handler.removeCallbacksAndMessages(null)
-        bassBoost?.release(); presetReverb?.release(); equalizer?.release()
+        bassBoost?.release(); presetReverb?.release(); equalizer?.release(); loudness?.release()
     }
 }
