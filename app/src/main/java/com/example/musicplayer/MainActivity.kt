@@ -23,6 +23,8 @@ import org.json.*
 import java.io.OutputStreamWriter
 import java.net.*
 import java.util.Calendar
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 import kotlin.concurrent.thread
 import kotlin.random.Random
 
@@ -73,6 +75,11 @@ class MainActivity : Activity() {
 
     private var songList = ArrayList<Song>()
     private var suggestionSongs = ArrayList<Song>()
+    private var knownSongsPool = ArrayList<Song>()
+    private val suggestionCache = ConcurrentHashMap<String, List<Song>>()
+    private val searchExecutor = Executors.newSingleThreadExecutor()
+    @Volatile private var latestSearchToken = 0L
+
     private var mediaPlayer: MediaPlayer? = null
     private var webPlayer: BackgroundWebView? = null
     private lateinit var audioManager: AudioManager
@@ -195,12 +202,15 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun addToKnownPool(songs: List<Song>) {
+        songs.forEach { s -> if (knownSongsPool.none { it.pathOrId == s.pathOrId }) knownSongsPool.add(s) }
+    }
+
     private fun updateAutoPlayUi() {
         btnAutoPlayToggle.text = if (isAutoPlayEnabled) "🔁 Auto ON" else "🔁 Auto OFF"
         btnAutoPlayToggle.setTextColor(Color.parseColor(if (isAutoPlayEnabled) "#FF7043" else "#888888"))
     }
 
-    // 📻 SMART AUTOPLAY QUEUE
     private fun fillSmartAutoQueue(seedSong: Song) {
         if (!isAutoPlayEnabled || isPlayingFromPlaylist || isFetchingAutoQueue || !seedSong.isOnline) return
         if (currentIndex < songList.size - 2) return
@@ -341,10 +351,10 @@ class MainActivity : Activity() {
         val (t1, q1) = feedCategories[idx1]; val (t2, q2) = feedCategories[idx2]
 
         fetchSongs(q1, 12) { l1 ->
-            if (l1.isNotEmpty()) addHorizontalShelf(t1, l1)
+            if (l1.isNotEmpty()) { addToKnownPool(l1); addHorizontalShelf(t1, l1) }
             fetchSongs(q2, 12) { l2 ->
                 isLoadingMoreFeed = false; infiniteLoadingBar.visibility = View.GONE
-                if (l2.isNotEmpty()) addHorizontalShelf(t2, l2)
+                if (l2.isNotEmpty()) { addToKnownPool(l2); addHorizontalShelf(t2, l2) }
             }
         }
     }
@@ -365,11 +375,12 @@ class MainActivity : Activity() {
 
     private fun loadDashboard() {
         refreshRecent()
-        getCachedSongList("CACHE_MIXES").let { if (it.isNotEmpty()) renderMixes(it) }
-        getCachedSongList("CACHE_TRENDING").let { if (it.isNotEmpty()) renderTrending(it) }
+        addToKnownPool(getRecentSongs() + getLikedSongs())
+        getCachedSongList("CACHE_MIXES").let { if (it.isNotEmpty()) { addToKnownPool(it); renderMixes(it) } }
+        getCachedSongList("CACHE_TRENDING").let { if (it.isNotEmpty()) { addToKnownPool(it); renderTrending(it) } }
         val taste = getSharedPreferences("MIHIX_PREFS", Context.MODE_PRIVATE).getString("LAST_TASTE", "") ?: ""
-        fetchSongs(if (taste.isNotEmpty()) "$taste mix" else "Sinhala hit songs", 5) { if (it.isNotEmpty()) { saveSongListCache("CACHE_MIXES", it); renderMixes(it) } }
-        fetchSongs("Trending Sinhala & English songs 2026", 12) { if (it.isNotEmpty()) { saveSongListCache("CACHE_TRENDING", it); renderTrending(it) } }
+        fetchSongs(if (taste.isNotEmpty()) "$taste mix" else "Sinhala hit songs", 5) { if (it.isNotEmpty()) { addToKnownPool(it); saveSongListCache("CACHE_MIXES", it); renderMixes(it) } }
+        fetchSongs("Trending Sinhala & English songs 2026", 12) { if (it.isNotEmpty()) { addToKnownPool(it); saveSongListCache("CACHE_TRENDING", it); renderTrending(it) } }
         loadMoreHorizontalRows()
     }
 
@@ -410,7 +421,8 @@ class MainActivity : Activity() {
         thread {
             try {
                 val c = (URL("https://www.youtube.com/youtubei/v1/search?prettyPrint=false").openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"; setRequestProperty("Content-Type", "application/json"); setRequestProperty("User-Agent", "Mozilla/5.0"); doOutput = true
+                    requestMethod = "POST"; connectTimeout = 3500; readTimeout = 3500
+                    setRequestProperty("Content-Type", "application/json"); setRequestProperty("User-Agent", "Mozilla/5.0"); doOutput = true
                 }
                 val body = JSONObject().put("context", JSONObject().put("client", JSONObject().put("clientName", "WEB").put("clientVersion", "2.20250101.00.00"))).put("query", query)
                 OutputStreamWriter(c.outputStream).use { it.write(body.toString()) }
@@ -474,22 +486,42 @@ class MainActivity : Activity() {
         })
     }
 
+    // ⚡ ULTRA-FAST INSTANT SEARCH SUGGESTIONS (0ms Local/Cache + Fast Background Cancelable Fetch)
     private fun setupSearch() {
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
         findViewById<ImageButton>(R.id.btnOpenSearch).setOnClickListener { bounce(it); searchBarContainer.visibility = View.VISIBLE; edtSearch.requestFocus(); imm.showSoftInput(edtSearch, InputMethodManager.SHOW_IMPLICIT) }
-        findViewById<TextView>(R.id.btnCloseSearch).setOnClickListener { searchBarContainer.visibility = View.GONE; suggestionListView.visibility = View.GONE; imm.hideSoftInputFromWindow(edtSearch.windowToken, 0) }
+        findViewById<TextView>(R.id.btnCloseSearch).setOnClickListener { latestSearchToken++; searchBarContainer.visibility = View.GONE; suggestionListView.visibility = View.GONE; imm.hideSoftInputFromWindow(edtSearch.windowToken, 0) }
         findViewById<TextView>(R.id.btnSearch).setOnClickListener { val q = edtSearch.text.toString().trim(); if (q.isNotEmpty()) { suggestionListView.visibility = View.GONE; imm.hideSoftInputFromWindow(edtSearch.windowToken, 0); doSearch(q) } }
         edtSearch.setOnEditorActionListener { _, id, _ -> if (id == EditorInfo.IME_ACTION_SEARCH) { val q = edtSearch.text.toString().trim(); if (q.isNotEmpty()) { suggestionListView.visibility = View.GONE; imm.hideSoftInputFromWindow(edtSearch.windowToken, 0); doSearch(q) }; true } else false }
         edtSearch.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}
             override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {
-                suggestRunnable?.let { uiHandler.removeCallbacks(it) }; val t = s?.toString()?.trim() ?: ""
-                if (t.length < 2) { suggestionListView.visibility = View.GONE; return }
-                suggestRunnable = Runnable { fetchRichSongSuggestions(t) }; uiHandler.postDelayed(suggestRunnable!!, 300)
+                suggestRunnable?.let { uiHandler.removeCallbacks(it) }
+                val t = s?.toString()?.trim() ?: ""
+                if (t.isEmpty()) { latestSearchToken++; suggestionListView.visibility = View.GONE; return }
+
+                // 1. Instant 0ms check from memory cache
+                val key = t.lowercase()
+                suggestionCache[key]?.let { cached ->
+                    renderSuggestionsList(cached)
+                    return
+                }
+
+                // 2. Instant 0ms local pool match while typing
+                val localMatches = knownSongsPool.filter {
+                    it.title.contains(t, ignoreCase = true) || it.artist.contains(t, ignoreCase = true)
+                }.take(4)
+                if (localMatches.isNotEmpty()) renderSuggestionsList(localMatches)
+
+                // 3. Fast 110ms debounced network fetch (cancels stale requests)
+                val token = ++latestSearchToken
+                suggestRunnable = Runnable { fetchFastSuggestions(t, token, localMatches) }
+                uiHandler.postDelayed(suggestRunnable!!, 110)
             }
             override fun afterTextChanged(s: Editable?) {}
         })
         suggestionListView.setOnItemClickListener { _, _, pos, _ ->
+            latestSearchToken++
             suggestionListView.visibility = View.GONE
             imm.hideSoftInputFromWindow(edtSearch.windowToken, 0)
             isPlayingFromPlaylist = false
@@ -499,50 +531,76 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun fetchRichSongSuggestions(query: String) {
-        fetchSongs("$query song", 6) { songs ->
-            if (songs.isNotEmpty() && searchBarContainer.visibility == View.VISIBLE) {
-                suggestionSongs.clear(); suggestionSongs.addAll(songs)
-                val dp = resources.displayMetrics.density
-                suggestionListView.adapter = object : BaseAdapter() {
-                    override fun getCount() = suggestionSongs.size
-                    override fun getItem(p: Int) = suggestionSongs[p]
-                    override fun getItemId(p: Int) = p.toLong()
-                    override fun getView(p: Int, cv: View?, pr: ViewGroup): View {
-                        val s = suggestionSongs[p]
-                        val row = LinearLayout(this@MainActivity).apply {
-                            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                            setPadding((12 * dp).toInt(), (8 * dp).toInt(), (12 * dp).toInt(), (8 * dp).toInt())
-                        }
-                        val thumb = ImageView(this@MainActivity).apply {
-                            layoutParams = LinearLayout.LayoutParams((42 * dp).toInt(), (42 * dp).toInt())
-                            scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(Color.parseColor("#2A2A2A"))
-                        }
-                        loadOnlineThumb(s.thumbUrl, thumb, false)
+    private fun fetchFastSuggestions(query: String, token: Long, instantMatches: List<Song>) {
+        searchExecutor.execute {
+            if (token != latestSearchToken) return@execute
+            try {
+                val c = (URL("https://www.youtube.com/youtubei/v1/search?prettyPrint=false").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"; connectTimeout = 2500; readTimeout = 2500
+                    setRequestProperty("Content-Type", "application/json"); setRequestProperty("User-Agent", "Mozilla/5.0"); doOutput = true
+                }
+                val body = JSONObject().put("context", JSONObject().put("client", JSONObject().put("clientName", "WEB").put("clientVersion", "2.20250101.00.00"))).put("query", "$query song")
+                OutputStreamWriter(c.outputStream).use { it.write(body.toString()) }
+                if (token != latestSearchToken) return@execute
 
-                        val textCol = LinearLayout(this@MainActivity).apply {
-                            orientation = LinearLayout.VERTICAL
-                            layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = (12 * dp).toInt() }
-                        }
-                        val tvTitle = TextView(this@MainActivity).apply {
-                            text = s.title; setTextColor(Color.WHITE); textSize = 14f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
-                            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                        }
-                        val tvArtist = TextView(this@MainActivity).apply {
-                            text = s.artist; setTextColor(Color.parseColor("#9E9E9E")); textSize = 12f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
-                            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-                        }
-                        val playBadge = TextView(this@MainActivity).apply {
-                            text = "▶"; setTextColor(Color.parseColor("#FF7043")); textSize = 13f; setPadding((8 * dp).toInt(), 0, 0, 0)
-                        }
-                        textCol.addView(tvTitle); textCol.addView(tvArtist)
-                        row.addView(thumb); row.addView(textCol); row.addView(playBadge)
-                        return row
+                val res = ArrayList<Song>()
+                extractVideos(JSONObject(c.inputStream.bufferedReader().readText()), res)
+                val merged = (instantMatches + res).distinctBy { it.pathOrId }.take(6)
+                if (merged.isNotEmpty()) {
+                    suggestionCache[query.lowercase()] = merged
+                    addToKnownPool(merged)
+                }
+
+                runOnUiThread {
+                    if (token == latestSearchToken && searchBarContainer.visibility == View.VISIBLE && merged.isNotEmpty()) {
+                        renderSuggestionsList(merged)
                     }
                 }
-                suggestionListView.visibility = View.VISIBLE
-            } else suggestionListView.visibility = View.GONE
+            } catch (_: Exception) {}
         }
+    }
+
+    private fun renderSuggestionsList(songs: List<Song>) {
+        if (songs.isEmpty()) { suggestionListView.visibility = View.GONE; return }
+        suggestionSongs.clear(); suggestionSongs.addAll(songs)
+        val dp = resources.displayMetrics.density
+        suggestionListView.adapter = object : BaseAdapter() {
+            override fun getCount() = suggestionSongs.size
+            override fun getItem(p: Int) = suggestionSongs[p]
+            override fun getItemId(p: Int) = p.toLong()
+            override fun getView(p: Int, cv: View?, pr: ViewGroup): View {
+                val s = suggestionSongs[p]
+                val row = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    setPadding((12 * dp).toInt(), (8 * dp).toInt(), (12 * dp).toInt(), (8 * dp).toInt())
+                }
+                val thumb = ImageView(this@MainActivity).apply {
+                    layoutParams = LinearLayout.LayoutParams((42 * dp).toInt(), (42 * dp).toInt())
+                    scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(Color.parseColor("#2A2A2A"))
+                }
+                if (!s.isOnline) getLocalAlbumArt(s)?.let { thumb.setImageBitmap(it) } else loadOnlineThumb(s.thumbUrl, thumb, false)
+
+                val textCol = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = (12 * dp).toInt() }
+                }
+                val tvTitle = TextView(this@MainActivity).apply {
+                    text = s.title; setTextColor(Color.WHITE); textSize = 14f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                    typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                }
+                val tvArtist = TextView(this@MainActivity).apply {
+                    text = s.artist; setTextColor(Color.parseColor("#9E9E9E")); textSize = 12f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                    typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+                }
+                val playBadge = TextView(this@MainActivity).apply {
+                    text = "▶"; setTextColor(Color.parseColor("#FF7043")); textSize = 13f; setPadding((8 * dp).toInt(), 0, 0, 0)
+                }
+                textCol.addView(tvTitle); textCol.addView(tvArtist)
+                row.addView(thumb); row.addView(textCol); row.addView(playBadge)
+                return row
+            }
+        }
+        suggestionListView.visibility = View.VISIBLE
     }
 
     private fun startProgressLoop() {
@@ -592,23 +650,15 @@ class MainActivity : Activity() {
 
     private fun playNext(manual: Boolean = true) {
         if (songList.isEmpty()) return
-        // If song ended naturally (not manual Next button) and Autoplay is OFF, stop playback
         if (!manual && !isAutoPlayEnabled) {
-            isPlayingNow = false
-            isTriggeringNext = false
-            setPlayIcons(false)
-            return
+            isPlayingNow = false; isTriggeringNext = false; setPlayIcons(false); return
         }
-
         if (currentIndex + 1 < songList.size) {
-            currentIndex++
-            playSong(currentIndex)
+            currentIndex++; playSong(currentIndex)
         } else if (isPlayingFromPlaylist) {
-            currentIndex = 0
-            playSong(currentIndex)
+            currentIndex = 0; playSong(currentIndex)
         } else {
-            isTriggeringNext = false
-            currentActiveSong?.let { fillSmartAutoQueue(it) }
+            isTriggeringNext = false; currentActiveSong?.let { fillSmartAutoQueue(it) }
         }
     }
 
@@ -638,6 +688,7 @@ class MainActivity : Activity() {
             val d = it.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA); val al = it.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
             while (it.moveToNext()) songList.add(Song(it.getString(t) ?: "Unknown", it.getString(a) ?: "Unknown", it.getString(d), it.getLong(al)))
         }
+        addToKnownPool(songList)
         updateList()
     }
 
@@ -645,7 +696,7 @@ class MainActivity : Activity() {
         homeScrollView.visibility = View.GONE; listPageContainer.visibility = View.VISIBLE; txtSectionTitle.text = "Results: $q"
         activePlaylistName = null; isPlayingFromPlaylist = false; btnDeletePlaylist.visibility = View.GONE
         loadingBar.visibility = View.VISIBLE; songList.clear(); updateList()
-        fetchSongs("$q song", 25) { loadingBar.visibility = View.GONE; songList.clear(); songList.addAll(it); updateList() }
+        fetchSongs("$q song", 25) { loadingBar.visibility = View.GONE; songList.clear(); songList.addAll(it); addToKnownPool(it); updateList() }
     }
 
     private fun updateList() {
@@ -697,7 +748,7 @@ class MainActivity : Activity() {
             mediaPlayer = MediaPlayer().apply { setDataSource(s.pathOrId); prepare(); start(); fxManager.applyToOffline(this); setOnCompletionListener { playNext(manual = false) } }
             setPlayIcons(true); val art = getLocalAlbumArt(s); imgMiniArt.setImageBitmap(art); imgFullArt.setImageBitmap(art); animateAmbientBackground(fullPlayerLayout, art)
         } else {
-            saveRecentSong(s); if (homeScrollView.visibility == View.VISIBLE) refreshRecent()
+            saveRecentSong(s); addToKnownPool(listOf(s)); if (homeScrollView.visibility == View.VISIBLE) refreshRecent()
             isOnlinePlaying = true; isPlayingNow = true; mediaPlayer?.release(); mediaPlayer = null
             loadOnlineThumb(s.thumbUrl, imgMiniArt, false); loadOnlineThumb(s.thumbUrl, imgFullArt, true) { animateAmbientBackground(fullPlayerLayout, it) }
             setPlayIcons(true); webPlayer?.loadUrl("https://m.youtube.com/watch?v=${s.pathOrId}")
@@ -710,11 +761,11 @@ class MainActivity : Activity() {
             st.visibility == View.VISIBLE -> st.visibility = View.GONE
             fx.visibility == View.VISIBLE -> fx.visibility = View.GONE
             fullPlayerLayout.visibility == View.VISIBLE -> fullPlayerLayout.animate().translationY(resources.displayMetrics.heightPixels.toFloat()).setDuration(250).withEndAction { fullPlayerLayout.visibility = View.GONE }.start()
-            searchBarContainer.visibility == View.VISIBLE -> { searchBarContainer.visibility = View.GONE; suggestionListView.visibility = View.GONE }
+            searchBarContainer.visibility == View.VISIBLE -> { latestSearchToken++; searchBarContainer.visibility = View.GONE; suggestionListView.visibility = View.GONE }
             listPageContainer.visibility == View.VISIBLE -> showHome()
             else -> super.onBackPressed()
         }
     }
 
-    override fun onDestroy() { super.onDestroy(); uiOverlays.release(); uiHandler.removeCallbacksAndMessages(null); fxManager.release(); mediaPlayer?.release(); webPlayer?.destroy() }
+    override fun onDestroy() { super.onDestroy(); searchExecutor.shutdownNow(); uiOverlays.release(); uiHandler.removeCallbacksAndMessages(null); fxManager.release(); mediaPlayer?.release(); webPlayer?.destroy() }
 }
