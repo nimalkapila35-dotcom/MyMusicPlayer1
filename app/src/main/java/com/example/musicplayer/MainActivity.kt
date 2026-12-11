@@ -207,7 +207,6 @@ class MainActivity : Activity() {
         }
     }
 
-    // SETTINGS OVERLAY: SLEEP MODE TIMER & COPYRIGHTS
     private fun setupSettingsAndSleepMode() {
         val btnOpenSettings = findViewById<TextView>(R.id.btnOpenSettings)
         val btnCloseSettings = findViewById<TextView>(R.id.btnCloseSettings)
@@ -215,19 +214,13 @@ class MainActivity : Activity() {
         val tabCopy = findViewById<TextView>(R.id.tabCopyrights)
         val sleepContent = findViewById<LinearLayout>(R.id.sleepModeContent)
         val copyContent = findViewById<LinearLayout>(R.id.copyrightsContent)
-
         val sbMin = findViewById<SeekBar>(R.id.sbSleepMin)
         val sbSec = findViewById<SeekBar>(R.id.sbSleepSec)
         val valMin = findViewById<TextView>(R.id.valSleepMin)
         val valSec = findViewById<TextView>(R.id.valSleepSec)
         val txtCountdown = findViewById<TextView>(R.id.txtSleepCountdown)
 
-        btnOpenSettings.setOnClickListener {
-            animateBounce(it)
-            settingsOverlay.alpha = 0f
-            settingsOverlay.visibility = View.VISIBLE
-            settingsOverlay.animate().alpha(1f).setDuration(220).start()
-        }
+        btnOpenSettings.setOnClickListener { animateBounce(it); settingsOverlay.visibility = View.VISIBLE }
         btnCloseSettings.setOnClickListener { settingsOverlay.visibility = View.GONE }
 
         tabSleep.setOnClickListener {
@@ -235,7 +228,6 @@ class MainActivity : Activity() {
             tabCopy.setBackgroundColor(Color.TRANSPARENT); tabCopy.setTextColor(Color.parseColor("#AAAAAA"))
             sleepContent.visibility = View.VISIBLE; copyContent.visibility = View.GONE
         }
-
         tabCopy.setOnClickListener {
             tabCopy.setBackgroundColor(Color.parseColor("#383838")); tabCopy.setTextColor(Color.WHITE)
             tabSleep.setBackgroundColor(Color.TRANSPARENT); tabSleep.setTextColor(Color.parseColor("#AAAAAA"))
@@ -243,13 +235,12 @@ class MainActivity : Activity() {
         }
 
         sbMin.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) { valMin.text = "$p min" }
+            override fun onProgressChanged(s: SeekBar?, p: Int, f: Boolean) { valMin.text = "$p min" }
             override fun onStartTrackingTouch(s: SeekBar?) {}
             override fun onStopTrackingTouch(s: SeekBar?) {}
         })
-
         sbSec.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) { valSec.text = "$p sec" }
+            override fun onProgressChanged(s: SeekBar?, p: Int, f: Boolean) { valSec.text = "$p sec" }
             override fun onStartTrackingTouch(s: SeekBar?) {}
             override fun onStopTrackingTouch(s: SeekBar?) {}
         })
@@ -257,54 +248,31 @@ class MainActivity : Activity() {
         findViewById<TextView>(R.id.btnStartSleep).setOnClickListener {
             animateBounce(it)
             val totalMillis = ((sbMin.progress * 60) + sbSec.progress) * 1000L
-            if (totalMillis <= 0L) {
-                Toast.makeText(this, "Please select minutes or seconds!", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
+            if (totalMillis <= 0L) { Toast.makeText(this, "Select time first!", Toast.LENGTH_SHORT).show(); return@setOnClickListener }
             sleepTimer?.cancel()
             txtSleepBadge.visibility = View.VISIBLE
-            Toast.makeText(this, "Sleep timer started!", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Sleep timer started", Toast.LENGTH_SHORT).show()
 
             sleepTimer = object : CountDownTimer(totalMillis, 1000) {
-                override fun onTick(millisUntilFinished: Long) {
-                    val secLeft = (millisUntilFinished / 1000).toInt()
-                    val formatted = String.format("%02d : %02d", secLeft / 60, secLeft % 60)
-                    txtCountdown.text = formatted
-                    txtSleepBadge.text = "⏱ ${String.format("%02d:%02d", secLeft / 60, secLeft % 60)}"
+                override fun onTick(ms: Long) {
+                    val secLeft = (ms / 1000).toInt()
+                    val fmt = String.format("%02d:%02d", secLeft / 60, secLeft % 60)
+                    txtCountdown.text = fmt; txtSleepBadge.text = "⏱ $fmt"
                 }
                 override fun onFinish() {
-                    txtCountdown.text = "00 : 00"
-                    txtSleepBadge.visibility = View.GONE
-                    // Stop all online & offline music and put app to sleep
+                    txtCountdown.text = "00:00"; txtSleepBadge.visibility = View.GONE
                     try { mediaPlayer?.pause() } catch (_: Throwable) {}
-                    try {
-                        webPlayer?.evaluateJavascript("try{var p=document.getElementById('movie_player');if(p&&p.pauseVideo)p.pauseVideo();document.querySelectorAll('video').forEach(v=>v.pause());}catch(e){}", null)
-                    } catch (_: Throwable) {}
-                    isPlayingNow = false
-                    setPlayIcons(false)
+                    try { webPlayer?.evaluateJavascript("try{var p=document.getElementById('movie_player');if(p&&p.pauseVideo)p.pauseVideo();document.querySelectorAll('video').forEach(v=>v.pause());}catch(e){}", null) } catch (_: Throwable) {}
+                    isPlayingNow = false; setPlayIcons(false)
                     try { stopService(Intent(this@MainActivity, MusicService::class.java)) } catch (_: Throwable) {}
-                    Toast.makeText(this@MainActivity, "Sleep timer ended. Music stopped.", Toast.LENGTH_LONG).show()
                     moveTaskToBack(true)
                 }
             }.start()
         }
 
         findViewById<TextView>(R.id.btnStopSleep).setOnClickListener {
-            sleepTimer?.cancel()
-            txtCountdown.text = "00 : 00"
-            txtSleepBadge.visibility = View.GONE
+            sleepTimer?.cancel(); txtCountdown.text = "00:00"; txtSleepBadge.visibility = View.GONE
             Toast.makeText(this, "Sleep timer cancelled", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    // INFINITE VERTICAL SCROLLING BELOW TRENDING
-    private fun setupInfiniteScrollListener() {
-        homeScrollView.viewTreeObserver.addOnScrollChangedListener {
-            val view = homeScrollView.getChildAt(homeScrollView.childCount - 1) ?: return@addOnScrollChangedListener
-            val diff = view.bottom - (homeScrollView.height + homeScrollView.scrollY)
-            if (diff <= 350 && !isLoadingMoreFeed && homeScrollView.visibility == View.VISIBLE) {
-                loadMoreInfiniteSongs()
-            }
         }
     }
 
@@ -336,32 +304,21 @@ class MainActivity : Activity() {
         }
     }
 
-    // INSTANT CACHE + LIVE REFRESH FOR FAST THUMBNAIL & TEXT LOADING
     private fun loadHomeDashboardInstant() {
         refreshRecentRow()
-
-        // 1. Render Cached Mixes & Trending immediately (0ms delay)
         val cachedMixes = getCachedSongList("CACHE_MIXES")
         if (cachedMixes.isNotEmpty()) renderMixesList(cachedMixes)
-
         val cachedTrending = getCachedSongList("CACHE_TRENDING")
         if (cachedTrending.isNotEmpty()) renderTrendingList(cachedTrending)
 
-        // 2. Fetch fresh songs in background and update cache
         val lastTaste = getSharedPreferences("MIHIX_PREFS", Context.MODE_PRIVATE).getString("LAST_TASTE", "") ?: ""
         val mixQuery = if (lastTaste.isNotEmpty()) "$lastTaste mix" else "Sinhala hit songs"
 
         fetchYouTubeList(mixQuery, 5) { mixes ->
-            if (mixes.isNotEmpty()) {
-                saveSongListCache("CACHE_MIXES", mixes)
-                renderMixesList(mixes)
-            }
+            if (mixes.isNotEmpty()) { saveSongListCache("CACHE_MIXES", mixes); renderMixesList(mixes) }
         }
         fetchYouTubeList("Trending Sinhala & English songs 2026", 10) { trending ->
-            if (trending.isNotEmpty()) {
-                saveSongListCache("CACHE_TRENDING", trending)
-                renderTrendingList(trending)
-            }
+            if (trending.isNotEmpty()) { saveSongListCache("CACHE_TRENDING", trending); renderTrendingList(trending) }
         }
         loadMoreInfiniteSongs()
     }
@@ -391,7 +348,7 @@ class MainActivity : Activity() {
         val btnReset = findViewById<TextView>(R.id.btnResetFx)
         val txtSub = findViewById<TextView>(R.id.txtFxSubtitle)
 
-                val sbSlowed = findViewById<SeekBar>(R.id.sbSlowed)
+        val sbSlowed = findViewById<SeekBar>(R.id.sbSlowed)
         val sbSpeed = findViewById<SeekBar>(R.id.sbSpeed)
         val sbPitch = findViewById<SeekBar>(R.id.sbPitch)
         val sbReverb = findViewById<SeekBar>(R.id.sbReverb)
@@ -406,7 +363,6 @@ class MainActivity : Activity() {
         val valBass = findViewById<TextView>(R.id.valBass)
         val valDrive = findViewById<TextView>(R.id.valDrive)
         val val8DSpeed = findViewById<TextView>(R.id.val8DSpeed)
-
 
         fun syncFxUi() {
             switchMaster.text = if (fxManager.fxEnabled) "ON" else "OFF"
@@ -433,9 +389,7 @@ class MainActivity : Activity() {
             R.id.presetFlat to "Flat", R.id.presetBass to "Bass boost", R.id.presetSlowed to "Slowed + reverb",
             R.id.presetNightcore to "Nightcore", R.id.presetLofi to "Lo-fi", R.id.presetHall to "Concert hall", R.id.preset8D to "8D"
         ).forEach { (id, name) ->
-            findViewById<TextView>(id).setOnClickListener {
-                animateBounce(it); fxManager.applyPreset(name); txtSub.text = name; syncFxUi(); reapplyCurrentFx()
-            }
+            findViewById<TextView>(id).setOnClickListener { animateBounce(it); fxManager.applyPreset(name); txtSub.text = name; syncFxUi(); reapplyCurrentFx() }
         }
 
         fun bindSlider(sb: SeekBar, onUserChange: (Int) -> Unit) {
@@ -561,9 +515,7 @@ class MainActivity : Activity() {
                 val results = ArrayList<Song>()
                 extractVideos(JSONObject(conn.inputStream.bufferedReader().readText()), results)
                 runOnUiThread { onResult(results.take(limit)) }
-            } catch (_: Exception) {
-                runOnUiThread { onResult(emptyList()) }
-            }
+            } catch (_: Exception) { runOnUiThread { onResult(emptyList()) } }
         }
     }
 
