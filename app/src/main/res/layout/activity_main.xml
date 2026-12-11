@@ -150,7 +150,7 @@
         </LinearLayout>
     </LinearLayout>
 
-    <!-- FX STUDIO -->
+    <!-- FX STUDIO (WITHOUT 8D) -->
     <LinearLayout android:id="@+id/fxSheetLayout" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:background="#181818" android:paddingHorizontal="20dp" android:paddingTop="14dp" android:paddingBottom="24dp" android:visibility="gone" android:clickable="true" android:focusable="true">
         <LinearLayout android:id="@+id/btnCloseFx" android:layout_width="match_parent" android:layout_height="34dp" android:gravity="center">
             <View android:layout_width="44dp" android:layout_height="5dp" android:background="#55FFFFFF" />
@@ -165,66 +165,54 @@
             <TextView android:id="@+id/switchMasterFx" android:layout_width="wrap_content" android:layout_height="32dp" android:background="@drawable/bg_card_rounded" android:gravity="center" android:paddingHorizontal="14dp" android:text="ON" android:textColor="#FF7043" android:textStyle="bold" android:textSize="12sp" />
         </LinearLayout>
 
-        <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content" android:scrollbars="none" android:layout_marginBottom="14dp">
+        <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content" android:scrollbars="none" android:layout_marginBottom="16dp">
             <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal">
                 <TextView android:id="@+id/presetFlat" android:layout_width="wrap_content" android:layout_height="34dp" android:background="@drawable/bg_card_rounded" android:gravity="center" android:paddingHorizontal="14dp" android:layout_marginEnd="8dp" android:text="Flat" android:textColor="#FFFFFF" android:textSize="12sp" />
                 <TextView android:id="@+id/presetBass" android:layout_width="wrap_content" android:layout_height="34dp" android:background="@drawable/bg_card_rounded" android:gravity="center" android:paddingHorizontal="14dp" android:layout_marginEnd="8dp" android:text="Bass boost" android:textColor="#FFFFFF" android:textSize="12sp" />
                 <TextView android:id="@+id/presetSlowed" android:layout_width="wrap_content" android:layout_height="34dp" android:background="@drawable/bg_card_rounded" android:gravity="center" android:paddingHorizontal="14dp" android:layout_marginEnd="8dp" android:text="Slowed + reverb" android:textColor="#FFFFFF" android:textSize="12sp" />
                 <TextView android:id="@+id/presetNightcore" android:layout_width="wrap_content" android:layout_height="34dp" android:background="@drawable/bg_card_rounded" android:gravity="center" android:paddingHorizontal="14dp" android:layout_marginEnd="8dp" android:text="Nightcore" android:textColor="#FFFFFF" android:textSize="12sp" />
                 <TextView android:id="@+id/presetLofi" android:layout_width="wrap_content" android:layout_height="34dp" android:background="@drawable/bg_card_rounded" android:gravity="center" android:paddingHorizontal="14dp" android:layout_marginEnd="8dp" android:text="Lo-fi" android:textColor="#FFFFFF" android:textSize="12sp" />
-                <TextView android:id="@+id/presetHall" android:layout_width="wrap_content" android:layout_height="34dp" android:background="@drawable/bg_card_rounded" android:gravity="center" android:paddingHorizontal="14dp" android:layout_marginEnd="8dp" android:text="Concert hall" android:textColor="#FFFFFF" android:textSize="12sp" />
-                <TextView android:id="@+id/preset8D" android:layout_width="wrap_content" android:layout_height="34dp" android:background="@drawable/bg_card_rounded" android:gravity="center" android:paddingHorizontal="14dp" android:text="8D" android:textColor="#FFFFFF" android:textSize="12sp" />
+                <TextView android:id="@+id/presetHall" android:layout_width="wrap_content" android:layout_height="34dp" android:background="@drawable/bg_card_rounded" android:gravity="center" android:paddingHorizontal="14dp" android:text="Concert hall" android:textColor="#FFFFFF" android:textSize="12sp" />
             </LinearLayout>
         </HorizontalScrollView>
 
         <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:scrollbars="none">
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
-                <LinearLayout android:layout_width="match_parent" android:layout_height="46dp" android:orientation="horizontal" android:background="@drawable/bg_card_rounded" android:gravity="center_vertical" android:paddingHorizontal="14dp" android:layout_marginBottom="14dp">
-                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="🎧  8D Surround Audio" android:textColor="#FFFFFF" android:textSize="14sp" android:textStyle="bold" />
-                    <TextView android:id="@+id/btnToggle8D" android:layout_width="wrap_content" android:layout_height="30dp" android:gravity="center" android:paddingHorizontal="12dp" android:text="OFF" android:textColor="#888888" android:textStyle="bold" android:textSize="13sp" />
-                </LinearLayout>
-
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginBottom="4dp">
                     <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Slowed / sped up" android:textColor="#FFFFFF" android:textSize="14sp" />
                     <TextView android:id="@+id/valSlowed" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="1.00x" android:textColor="#FF7043" android:textSize="13sp" />
                 </LinearLayout>
-                <SeekBar android:id="@+id/sbSlowed" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="100" android:progress="50" android:progressTint="#FF7043" android:thumbTint="#FFFFFF" android:layout_marginBottom="14dp" />
+                <SeekBar android:id="@+id/sbSlowed" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="100" android:progress="50" android:progressTint="#FF7043" android:thumbTint="#FFFFFF" android:layout_marginBottom="16dp" />
 
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginBottom="4dp">
                     <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Speed (same pitch)" android:textColor="#FFFFFF" android:textSize="14sp" />
                     <TextView android:id="@+id/valSpeed" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="1.00x" android:textColor="#FF7043" android:textSize="13sp" />
                 </LinearLayout>
-                <SeekBar android:id="@+id/sbSpeed" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="80" android:progress="40" android:progressTint="#FF7043" android:thumbTint="#FFFFFF" android:layout_marginBottom="14dp" />
+                <SeekBar android:id="@+id/sbSpeed" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="80" android:progress="40" android:progressTint="#FF7043" android:thumbTint="#FFFFFF" android:layout_marginBottom="16dp" />
 
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginBottom="4dp">
                     <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Pitch" android:textColor="#FFFFFF" android:textSize="14sp" />
                     <TextView android:id="@+id/valPitch" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="0 semitones" android:textColor="#FF7043" android:textSize="13sp" />
                 </LinearLayout>
-                <SeekBar android:id="@+id/sbPitch" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="80" android:progress="40" android:progressTint="#FF7043" android:thumbTint="#FFFFFF" android:layout_marginBottom="14dp" />
+                <SeekBar android:id="@+id/sbPitch" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="80" android:progress="40" android:progressTint="#FF7043" android:thumbTint="#FFFFFF" android:layout_marginBottom="16dp" />
 
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginBottom="4dp">
                     <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Reverb" android:textColor="#FFFFFF" android:textSize="14sp" />
                     <TextView android:id="@+id/valReverb" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="0%" android:textColor="#FF7043" android:textSize="13sp" />
                 </LinearLayout>
-                <SeekBar android:id="@+id/sbReverb" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="100" android:progress="0" android:progressTint="#FF7043" android:thumbTint="#FFFFFF" android:layout_marginBottom="14dp" />
+                <SeekBar android:id="@+id/sbReverb" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="100" android:progress="0" android:progressTint="#FF7043" android:thumbTint="#FFFFFF" android:layout_marginBottom="16dp" />
 
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginBottom="4dp">
                     <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Bass boost" android:textColor="#FFFFFF" android:textSize="14sp" />
                     <TextView android:id="@+id/valBass" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="+0 dB" android:textColor="#FF7043" android:textSize="13sp" />
                 </LinearLayout>
-                <SeekBar android:id="@+id/sbBass" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="100" android:progress="0" android:progressTint="#FF7043" android:thumbTint="#FFFFFF" android:layout_marginBottom="14dp" />
+                <SeekBar android:id="@+id/sbBass" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="100" android:progress="0" android:progressTint="#FF7043" android:thumbTint="#FFFFFF" android:layout_marginBottom="16dp" />
 
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginBottom="4dp">
                     <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Drive / Loudness" android:textColor="#FFFFFF" android:textSize="14sp" />
                     <TextView android:id="@+id/valDrive" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="0%" android:textColor="#FF7043" android:textSize="13sp" />
                 </LinearLayout>
-                <SeekBar android:id="@+id/sbDrive" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="100" android:progress="0" android:progressTint="#FF7043" android:thumbTint="#FFFFFF" android:layout_marginBottom="14dp" />
-
-                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginBottom="4dp">
-                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="8D Speed of turn" android:textColor="#FFFFFF" android:textSize="14sp" />
-                    <TextView android:id="@+id/val8DSpeed" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="10 s" android:textColor="#FF7043" android:textSize="13sp" />
-                </LinearLayout>
-                <SeekBar android:id="@+id/sb8DSpeed" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="18" android:progress="8" android:progressTint="#FF7043" android:thumbTint="#FFFFFF" />
+                <SeekBar android:id="@+id/sbDrive" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="100" android:progress="0" android:progressTint="#FF7043" android:thumbTint="#FFFFFF" />
             </LinearLayout>
         </ScrollView>
     </LinearLayout>
