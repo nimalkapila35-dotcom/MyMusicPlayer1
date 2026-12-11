@@ -63,7 +63,6 @@
             <TextView android:id="@+id/txtMixHeader" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Song mixes for you" android:textColor="#FFFFFF" android:textSize="20sp" android:fontFamily="sans-serif-medium" android:textStyle="bold" android:layout_marginBottom="10dp" />
             <LinearLayout android:id="@+id/mixesContainer" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:layout_marginBottom="18dp" />
 
-            <!-- NEW: MATCHING YOUTUBE PLAYLISTS ABOVE TRENDING & NEW RELEASES -->
             <LinearLayout android:id="@+id/vibePlaylistsSection" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:layout_marginBottom="20dp">
                 <TextView android:id="@+id/txtVibePlaylistsHeader" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="YouTube Playlists for your vibe  ›" android:textColor="#FFFFFF" android:textSize="20sp" android:fontFamily="sans-serif-medium" android:textStyle="bold" android:layout_marginBottom="10dp" />
                 <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content" android:scrollbars="none">
@@ -96,7 +95,19 @@
         <ListView android:id="@+id/songListView" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:divider="@android:color/transparent" android:dividerHeight="4dp" android:scrollbars="none" />
     </LinearLayout>
 
-    <!-- BOTTOM MINI PLAYER & NAV -->
+    <!-- 📺 SRI LANKA LIVE TV PAGE -->
+    <LinearLayout android:id="@+id/tvPageContainer" android:layout_width="match_parent" android:layout_height="match_parent" android:layout_below="@id/topHeader" android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingBottom="140dp" android:visibility="gone">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginTop="4dp" android:layout_marginBottom="12dp">
+            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="🇱🇰 Sri Lanka Live TV" android:textColor="#FFFFFF" android:textSize="20sp" android:fontFamily="sans-serif-medium" android:textStyle="bold" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="HD Streams" android:textColor="#FF7043" android:textSize="12sp" android:fontFamily="sans-serif-medium" android:textStyle="bold" />
+        </LinearLayout>
+
+        <ScrollView android:layout_width="match_parent" android:layout_height="match_parent" android:scrollbars="none">
+            <LinearLayout android:id="@+id/tvGridContainer" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" />
+        </ScrollView>
+    </LinearLayout>
+
+    <!-- BOTTOM MINI PLAYER & 3-TAB NAV (HOME | LIBRARY | LIVE TV) -->
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_alignParentBottom="true" android:orientation="vertical" android:paddingHorizontal="12dp" android:paddingBottom="12dp">
         <LinearLayout android:id="@+id/miniPlayerBar" android:layout_width="match_parent" android:layout_height="62dp" android:orientation="horizontal" android:background="@drawable/bg_mini_player" android:gravity="center_vertical" android:paddingHorizontal="12dp" android:layout_marginBottom="8dp">
             <ImageView android:id="@+id/imgMiniArt" android:layout_width="42dp" android:layout_height="42dp" android:scaleType="centerCrop" android:background="#333333" android:src="@android:drawable/ic_media_play" />
@@ -110,11 +121,45 @@
 
         <LinearLayout android:layout_width="match_parent" android:layout_height="56dp" android:orientation="horizontal" android:gravity="center_vertical">
             <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:orientation="horizontal" android:background="@drawable/bg_nav_pill" android:gravity="center">
-                <TextView android:id="@+id/navHome" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="🏠 Home" android:textColor="#FF7043" android:fontFamily="sans-serif-medium" android:textStyle="bold" android:textSize="13sp" />
-                <TextView android:id="@+id/navLibrary" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="🎵 Library" android:textColor="#CCCCCC" android:fontFamily="sans-serif-medium" android:textSize="13sp" />
+                <TextView android:id="@+id/navHome" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="🏠 Home" android:textColor="#FF7043" android:fontFamily="sans-serif-medium" android:textStyle="bold" android:textSize="12sp" />
+                <TextView android:id="@+id/navLibrary" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="🎵 Library" android:textColor="#CCCCCC" android:fontFamily="sans-serif-medium" android:textSize="12sp" />
+                <TextView android:id="@+id/navLiveTv" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="📺 Live TV" android:textColor="#CCCCCC" android:fontFamily="sans-serif-medium" android:textSize="12sp" />
             </LinearLayout>
 
             <ImageButton android:id="@+id/btnOpenSearch" android:layout_width="56dp" android:layout_height="56dp" android:layout_marginStart="8dp" android:background="@drawable/bg_glass_circle" android:src="@drawable/ic_search_glass" android:scaleType="centerInside" android:padding="15dp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- 📺 LIVE TV PLAYER OVERLAY (HARDWARE ACCELERATED) -->
+    <LinearLayout
+        android:id="@+id/tvPlayerOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:background="#000000"
+        android:visibility="gone"
+        android:clickable="true"
+        android:focusable="true">
+
+        <LinearLayout android:id="@+id/tvPlayerTopBar" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:paddingHorizontal="16dp" android:paddingVertical="12dp" android:background="#121212">
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                <TextView android:id="@+id/txtTvNowTitle" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="TV Derana" android:textColor="#FFFFFF" android:textSize="18sp" android:fontFamily="sans-serif-medium" android:textStyle="bold" />
+                <TextView android:id="@+id/txtTvNowTag" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="🔴 LIVE" android:textColor="#FF7043" android:textSize="12sp" />
+            </LinearLayout>
+            <TextView android:id="@+id/btnTvFullscreen" android:layout_width="wrap_content" android:layout_height="34dp" android:background="@drawable/bg_card_rounded" android:gravity="center" android:paddingHorizontal="12dp" android:layout_marginEnd="8dp" android:text="⛶ Fullscreen" android:textColor="#FFFFFF" android:textSize="12sp" android:textStyle="bold" />
+            <TextView android:id="@+id/btnCloseTvPlayer" android:layout_width="36dp" android:layout_height="36dp" android:background="@drawable/bg_card_rounded" android:gravity="center" android:text="✕" android:textColor="#FFFFFF" android:textSize="16sp" />
+        </LinearLayout>
+
+        <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:background="#000000">
+            <FrameLayout android:id="@+id/tvVideoHolder" android:layout_width="match_parent" android:layout_height="match_parent" />
+            <ProgressBar android:id="@+id/tvLoader" android:layout_width="42dp" android:layout_height="42dp" android:layout_gravity="center" />
+        </FrameLayout>
+
+        <LinearLayout android:id="@+id/tvPlayerBottomBar" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:background="#121212" android:padding="14dp">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Switch Channel" android:textColor="#AAAAAA" android:textSize="12sp" android:layout_marginBottom="8dp" />
+            <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content" android:scrollbars="none">
+                <LinearLayout android:id="@+id/tvQuickSwitchRow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" />
+            </HorizontalScrollView>
         </LinearLayout>
     </LinearLayout>
 
@@ -158,7 +203,7 @@
         </LinearLayout>
     </LinearLayout>
 
-    <!-- FX STUDIO (WITHOUT 8D) -->
+    <!-- FX STUDIO -->
     <LinearLayout android:id="@+id/fxSheetLayout" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:background="#181818" android:paddingHorizontal="20dp" android:paddingTop="14dp" android:paddingBottom="24dp" android:visibility="gone" android:clickable="true" android:focusable="true">
         <LinearLayout android:id="@+id/btnCloseFx" android:layout_width="match_parent" android:layout_height="34dp" android:gravity="center">
             <View android:layout_width="44dp" android:layout_height="5dp" android:background="#55FFFFFF" />
