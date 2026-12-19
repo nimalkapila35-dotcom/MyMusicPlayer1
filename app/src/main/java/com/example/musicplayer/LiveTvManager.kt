@@ -3,6 +3,7 @@ package com.example.musicplayer
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.graphics.*
 import android.graphics.drawable.GradientDrawable
@@ -17,7 +18,6 @@ import android.view.animation.OvershootInterpolator
 import android.view.inputmethod.InputMethodManager
 import android.webkit.*
 import android.widget.*
-import org.json.JSONArray
 import org.json.JSONObject
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
@@ -38,7 +38,8 @@ data class TvChannelItem(
     val name: String,
     val category: String,
     val colorHex: String,
-    val streamUrl: String = "",       // Direct .m3u8 / web stream URL
+    val streamUrl: String = "",       // Direct .m3u8 stream URL (opens in TvPlayerActivity)
+    val webUrl: String = "",          // External TV site URL like zero.viulk.xyz (opens in WebTvActivity)
     val ytChannelId: String = "",     // Exact YouTube Channel ID (UC...) for live_stream embed
     val ytSearchHandle: String = ""   // Channel handle/name to resolve UC... ID
 )
@@ -299,8 +300,9 @@ class LiveTvManager(
         WorldCountry("Maldives", "MV", "🇲🇻", 3.20, 73.22)
     )
 
-    // Exact TV Garden Sri Lanka Channels (Verified Official Channel IDs + Direct Live Streams)
+    // Exact TV Garden Sri Lanka Channels + zero.viulk.xyz Web TV Portal
     private val sriLankaTvGardenChannels = listOf(
+        TvChannelItem("VIU Web TV", "ALL • zero.viulk.xyz", "#FF3B30", webUrl = "https://zero.viulk.xyz/"),
         TvChannelItem("Ada Derana 24x7", "SIN • 24/7 Live News", "#D32F2F", ytChannelId = "UCCK3OZi788Ok44K97WAhLKQ", ytSearchHandle = "Ada Derana"),
         TvChannelItem("TV Derana", "SIN • Live Stream", "#E53935", ytChannelId = "UCRDDfbYPHX_GUJ4lcQYTc8A", ytSearchHandle = "TV Derana"),
         TvChannelItem("Hiru TV", "SIN • Web Live", "#FB8C00", ytChannelId = "UCckltLEhFLv8Xz_lQhYfwmg", ytSearchHandle = "Hiru TV"),
@@ -445,20 +447,17 @@ class LiveTvManager(
         }
     }
 
-    // Fetch exact TV Garden & IPTV-org country streams (.m3u8 + YouTube Channel Live IDs)
     private fun fetchTvGardenCountryStreams(countryCode: String, cb: (List<TvChannelItem>) -> Unit) {
         thread {
             val list = ArrayList<TvChannelItem>()
             val palette = listOf("#E53935", "#FB8C00", "#8E24AA", "#1E88E5", "#00897B", "#F4511E", "#3949AB", "#43A047")
             try {
-                // 1. Fetch TV Garden country JSON/streams if exposed
                 val gardenUrl = URL("https://tvgarden.world/tv/$countryCode")
                 val gConn = (gardenUrl.openConnection() as HttpURLConnection).apply {
                     connectTimeout = 3500; readTimeout = 3500
                     setRequestProperty("User-Agent", "Mozilla/5.0")
                 }
                 val html = gConn.inputStream.bufferedReader().readText()
-                // Extract embedded JSON channel objects from TV Garden page if present
                 val ytMatch = Regex("\"name\"\\s*:\\s*\"([^\"]+)\"[^}]*?\"(?:youtube|channelId)\"\\s*:\\s*\"(UC[a-zA-Z0-9_-]{22})\"").findAll(html)
                 ytMatch.forEach { m ->
                     val chName = m.groupValues[1]
@@ -478,7 +477,6 @@ class LiveTvManager(
             } catch (_: Exception) {}
 
             try {
-                // 2. Also fetch full IPTV-org country M3U playlist
                 val url = URL("https://iptv-org.github.io/iptv/countries/$countryCode.m3u")
                 val conn = (url.openConnection() as HttpURLConnection).apply { connectTimeout = 4000; readTimeout = 4000 }
                 val lines = conn.inputStream.bufferedReader().readLines()
@@ -537,13 +535,14 @@ class LiveTvManager(
 
             val topRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             val avatar = TextView(context).apply {
-                text = ch.name.take(2).uppercase()
+                text = if (ch.webUrl.isNotEmpty()) "TV" else ch.name.take(2).uppercase()
                 setTextColor(Color.WHITE); textSize = 14f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); gravity = Gravity.CENTER
                 layoutParams = LinearLayout.LayoutParams((38 * dp).toInt(), (38 * dp).toInt())
                 background = GradientDrawable().apply { cornerRadius = 10 * dp; setColor(Color.parseColor(ch.colorHex)) }
             }
             val livePill = TextView(context).apply {
-                text = "● LIVE"; setTextColor(Color.parseColor("#FF5252")); textSize = 9.5f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                text = if (ch.webUrl.isNotEmpty()) "🌐 WEB" else "● LIVE"
+                setTextColor(Color.parseColor("#FF5252")); textSize = 9.5f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 setPadding((7 * dp).toInt(), (2 * dp).toInt(), (7 * dp).toInt(), (2 * dp).toInt())
                 background = GradientDrawable().apply { cornerRadius = 20 * dp; setColor(Color.parseColor("#26FF5252")) }
             }
@@ -617,8 +616,31 @@ class LiveTvManager(
     }
 
     private fun playExactChannel(ch: TvChannelItem) {
-        activeChannel = ch
         onPauseMusic()
+
+        // 1. If it's a Web TV site (like zero.viulk.xyz), open in WebTvActivity
+        if (ch.webUrl.isNotEmpty()) {
+            val intent = Intent(activity, WebTvActivity::class.java).apply {
+                putExtra("WEB_URL", ch.webUrl)
+            }
+            activity.startActivity(intent)
+            activity.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+            return
+        }
+
+        // 2. If it's a direct .m3u8 HLS stream, open in the animated native TvPlayerActivity (ExoPlayer)
+        if (ch.streamUrl.isNotEmpty()) {
+            val intent = Intent(activity, TvPlayerActivity::class.java).apply {
+                putExtra("CHANNEL_NAME", ch.name)
+                putExtra("STREAM_URL", ch.streamUrl)
+            }
+            activity.startActivity(intent)
+            activity.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+            return
+        }
+
+        // 3. Otherwise, play YouTube Live Stream inside the built-in overlay player
+        activeChannel = ch
         txtTvNowTitle.text = ch.name
         txtTvNowTag.text = "🔴 LIVE • ${selectedCountry.flag} ${selectedCountry.name}"
         tvLoader.visibility = View.VISIBLE
@@ -630,25 +652,9 @@ class LiveTvManager(
             tvPlayerOverlay.animate().translationY(0f).setDuration(260).setInterpolator(DecelerateInterpolator()).start()
         }
 
-        if (ch.streamUrl.isNotEmpty()) {
-            // Direct .m3u8 HLS live stream
-            val html = """
-                <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
-                <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
-                <style>html,body{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden;}video{width:100%;height:100%;object-fit:contain;background:#000;}</style>
-                </head><body><video id="v" autoplay playsinline controls></video>
-                <script>
-                var v=document.getElementById('v'),src="${ch.streamUrl}";
-                if(Hls.isSupported()){var h=new Hls();h.loadSource(src);h.attachMedia(v);h.on(Hls.Events.MANIFEST_PARSED,function(){v.play();});}
-                else if(v.canPlayType('application/vnd.apple.mpegurl')){v.src=src;v.play();}
-                </script></body></html>
-            """.trimIndent()
-            tvWebView?.loadDataWithBaseURL("https://localhost", html, "text/html", "UTF-8", null)
-        } else if (ch.ytChannelId.isNotEmpty()) {
-            // Exact TV Garden method: official YouTube Live Stream by Channel ID (UC...) — NEVER past recordings!
+        if (ch.ytChannelId.isNotEmpty()) {
             loadCleanYoutubeLiveChannel(ch.ytChannelId)
         } else {
-            // Resolve the official YouTube Channel ID (UC...) first, then load its 24/7 live stream
             resolveOfficialChannelId(ch.ytSearchHandle.ifEmpty { ch.name }) { ucId ->
                 if (activeChannel?.name != ch.name) return@resolveOfficialChannelId
                 if (ucId != null) {
@@ -681,7 +687,6 @@ class LiveTvManager(
                     requestMethod = "POST"; connectTimeout = 4000; readTimeout = 4000
                     setRequestProperty("Content-Type", "application/json"); setRequestProperty("User-Agent", "Mozilla/5.0"); doOutput = true
                 }
-                // Filter for Channels ("EgIQAg%3D%3D") or Live ("EgJAAQ%3D%3D") to get exact UC... channelId
                 val payload = JSONObject()
                     .put("context", JSONObject().put("client", JSONObject().put("clientName", "WEB").put("clientVersion", "2.20250101.00.00")))
                     .put("query", "$channelName live")
